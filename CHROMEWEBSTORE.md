@@ -16,7 +16,7 @@ Capture authorized supplier products, review details and prices, and send select
 
 Import product information from authorized supplier websites into WooCommerce drafts.
 
-Capture product names, descriptions, prices, SKUs, barcodes, images, and available variants. Review and edit the details before sharing them with your store. Choose the supplier images you have permission to reuse, preview your selling prices based on a target margin, and see which products are already in your catalog.
+Capture product names, descriptions, prices, SKUs, barcodes, images and available variants. Review and edit details before sharing them with your store. Assign WooCommerce SKUs, choose authorized photos, preview selling prices with gross margin or markup, and see which products are already in your catalog.
 
 Install the companion plugin on your WooCommerce store and connect it in the extension. Open a supplier's product page and capture it from the side panel. Queue the products you want, preview the batch, and submit it. Follow the results and open the saved drafts in WooCommerce.
 
@@ -44,7 +44,7 @@ English
 | Listing screenshot | 1280 × 800 or 640 × 400 | Pending submission review |
 | Small promotional tile | 440 × 280 | Optional |
 
-Capture the side panel alongside a synthetic product page for the first listing screenshot, showing fields under review and image approval.
+The [README](README.md) shows the side panel using sample supplier data. Prepare the separate landscape listing screenshot with a synthetic supplier page alongside the panel before submission.
 
 ## Permissions justification
 
@@ -62,7 +62,7 @@ Capture the side panel alongside a synthetic product page for the first listing 
 | --- | --- |
 | Authentication information | The username and Application Password authenticate requests to the user-selected merchant store |
 | Website content and page addresses | Captured product information and supplier URLs are used for review and sent to the store during preview or import |
-| Import activity | Queue and job references support progress and recovery on the browser and store |
+| Import activity | WordPress account IDs, product titles, job references and statuses support progress and recovery in the browser and store |
 | Financial information | Catalog costs and prices are used for selling-price calculations. The workflow handles no payment details. |
 
 The extension uses data for this workflow. It includes no advertising or analytics and does not sell data or use it for creditworthiness or lending.
@@ -79,4 +79,5 @@ Support is available through the [project issue tracker](https://github.com/joma
 
 | Version | Date | Changes | Status |
 | --- | --- | --- | --- |
+| 0.2.0 | 2026-12-22 | Markup, separate store SKUs, gallery order, variation photos and account-specific job recovery | Draft |
 | 0.1.0 | 2026-12-22 | Supplier capture, review, price and duplicate previews, batch drafting, and job status | Draft |
