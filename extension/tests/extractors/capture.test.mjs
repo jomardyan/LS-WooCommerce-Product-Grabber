@@ -36,7 +36,7 @@ async function openBrowser() {
   const ended = new Promise(resolve => browser.once('close', resolve));
   browser.on('exit', code => fail(new Error(`Chromium exited (${code}). ${errors.slice(-1200)}`)));
   browser.stderr.on('data', chunk => { errors = (errors + chunk).slice(-2000); });
-  send.on('error', fail);
+  send.on('error', error => fail(new Error(`Chromium debugging pipe closed: ${error.message}. ${errors.slice(-1200)}`)));
   receive.setEncoding('utf8');
   receive.on('data', chunk => {
     const messages = (fragment + chunk).split('\0');

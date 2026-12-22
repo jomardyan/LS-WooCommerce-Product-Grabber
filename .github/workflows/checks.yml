@@ -31,7 +31,12 @@ jobs:
       - name: Type-check extension
         run: npm run typecheck --prefix extension
       - name: Test and build extension
-        run: npm test --prefix extension
+        env:
+          CHROMIUM_BIN: google-chrome
+          CHROMIUM_NO_SANDBOX: '1'
+        run: |
+          google-chrome --version
+          npm test --prefix extension
       - name: Scan npm dependencies
         run: npm audit --prefix extension --audit-level=high
       - name: Check PHP syntax
