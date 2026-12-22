@@ -12,8 +12,16 @@ jobs:
   packages:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d549
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - name: Select Git object format
+        run: |
+          if [[ ${#GITHUB_SHA} -eq 64 ]]; then
+            echo 'GIT_DEFAULT_HASH=sha256' >> "$GITHUB_ENV"
+          fi
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79fb
         with:
           node-version: '22'
           cache: npm
@@ -32,7 +40,7 @@ jobs:
         run: php tests/contracts.php
       - name: Build and validate both packages
         run: python3 scripts/package.py
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: ls-product-grabber-packages
           path: artifacts/
