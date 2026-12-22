@@ -21,7 +21,7 @@ jobs:
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
-      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79fb
+      - uses: actions/setup-node@395ad3262231945c25e8478fd5baf05154b1d79f
         with:
           node-version: '22'
           cache: npm
@@ -40,7 +40,7 @@ jobs:
         run: php tests/contracts.php
       - name: Build and validate both packages
         run: python3 scripts/package.py
-      - uses: actions/upload-artifact@7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: ls-product-grabber-packages
           path: artifacts/
