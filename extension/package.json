@@ -1,15 +1,17 @@
 {
   "name": "ls-woocommerce-product-grabber-extension",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "npm run build && node --test"
+    "test": "npm run build && node --test",
+    "test:unpacked": "node scripts/unpacked.mjs"
   },
   "devDependencies": {
     "@types/chrome": "0.1.36",
+    "playwright-core": "1.62.1",
     "typescript": "5.9.3"
   },
   "engines": {

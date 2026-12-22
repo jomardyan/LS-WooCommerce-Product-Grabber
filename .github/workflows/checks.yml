@@ -37,6 +37,11 @@ jobs:
         run: |
           google-chrome --version
           npm test --prefix extension
+      - name: Verify the unpacked extension in Chrome for Testing
+        working-directory: extension
+        run: |
+          npx --no-install playwright-core install chromium --no-shell
+          npm run test:unpacked
       - name: Scan npm dependencies
         run: npm audit --prefix extension --audit-level=high
       - name: Check PHP syntax
@@ -44,7 +49,9 @@ jobs:
       - name: Test pricing and product identifiers
         run: php tests/contracts.php
       - name: Build and validate both packages
-        run: python3 scripts/package.py
+        run: |
+          python3 scripts/package.py
+          (cd artifacts && sha256sum --check SHA256SUMS.txt)
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: ls-product-grabber-packages
