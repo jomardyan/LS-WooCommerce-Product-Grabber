@@ -28,6 +28,13 @@ check( '133.333', Pricing::price( '100.00', 2500, 3 ), 'Three currency decimals'
 check( '0.01', Pricing::price( '0.005', 0, 2 ), 'Round a half minor unit up' );
 check( '0.00', Pricing::price( '0', 9999, 2 ), 'Zero cost at maximum margin' );
 check( '99999999999.00', Pricing::price( '9999999.9999', 9999, 2 ), 'Upper bound stays exact' );
+check( 99999, Pricing::markup_basis_points( '999.99' ), 'Largest accepted markup' );
+foreach ( array( '1000', '01', '-1', '0.001', '5%' ) as $markup ) {
+	check( null, Pricing::markup_basis_points( $markup ), 'Reject invalid markup ' . $markup );
+}
+check( '125.00', Pricing::price( '100', 2500, 2, Pricing::MARKUP ), 'Percentage markup uses cost as its base' );
+check( '0.03', Pricing::price( '0.02', 2500, 2, Pricing::MARKUP ), 'Markup rounds a half cent up' );
+check( '109998999.9989', Pricing::price( '9999999.9999', 99999, 4, Pricing::MARKUP ), 'Largest markup stays exact' );
 
 foreach ( array( '96385074', '036000291452', '4006381333931', '00036000291452' ) as $gtin ) {
 	check( true, Payload::valid_gtin( $gtin ), 'Accept valid GTIN ' . $gtin );

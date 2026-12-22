@@ -100,7 +100,8 @@ export async function captureProduct(expectedUrl: string): Promise<CaptureResult
     let normalized = String(value).trim();
     if (normalized.length > 64) return undefined;
     if (!structured) {
-      normalized = normalized.replace(/(?:\p{Sc}|\b[A-Z]{3}\b)/gu, '').trim();
+      // Remove only currency labels at the edges. Joining two prices would invent a cost.
+      normalized = normalized.replace(/^(?:\p{Sc}|[A-Z]{3})\s*|\s*(?:\p{Sc}|[A-Z]{3})$/gu, '').trim();
       const locale = document.documentElement.lang;
       let decimalMark: string | undefined;
       let groupMark: string | undefined;
@@ -115,8 +116,10 @@ export async function captureProduct(expectedUrl: string): Promise<CaptureResult
           // An invalid language tag carries no evidence about separators.
         }
       }
+      if (groupMark?.trim() === '') normalized = normalized.replace(/[ \u00a0\u202f]/gu, groupMark);
       if (groupMark && groupMark !== decimalMark && normalized.includes(groupMark)) {
         const whole = (decimalMark ? normalized.split(decimalMark)[0] : normalized) ?? '';
+        if (normalized.slice(whole.length).includes(groupMark)) return undefined;
         const [leading, ...groups] = whole.split(groupMark);
         if (!/^\d{1,3}$/u.test(leading ?? '') || groups.some((group) => !/^\d{3}$/u.test(group))) return undefined;
         normalized = normalized.replaceAll(groupMark, '');
@@ -221,8 +224,8 @@ export async function captureProduct(expectedUrl: string): Promise<CaptureResult
     }
 
     const structured = [...new Set([...entries].map(resolve).filter((entry): entry is Data => Boolean(entry)))];
-    const groups = structured.filter((entry) => typed(entry, 'ProductGroup'));
-    const products = structured.filter((entry) => typed(entry, 'Product'));
+    const groups = structured.filter((entry) => typed(entry, 'ProductGroup') || (typed(entry, 'Product') && entry.hasVariant));
+    const products = structured.filter((entry) => typed(entry, 'Product') && !groups.includes(entry));
     const groupVariants = new Map<Data, Data[]>();
     for (const group of groups) {
       const variants = new Set(list(group.hasVariant).map(resolve).filter((entry): entry is Data => Boolean(entry && typed(entry, 'Product'))));
@@ -286,7 +289,7 @@ export async function captureProduct(expectedUrl: string): Promise<CaptureResult
     const hasProductControl = Boolean(section.querySelector('form.cart, [name="add-to-cart"], [data-add-to-cart]'));
     const priceElement = section.querySelector('.summary .price, .product-price, [data-product-price]')
       ?? (hasProductControl ? section.querySelector('.price') : null);
-    const visiblePrice = visible(priceElement);
+    const visiblePrice = visible(priceElement?.querySelector('ins') ?? priceElement);
     const visibleFallback = Boolean(heading && visiblePrice && hasProductControl);
     const structuredTitle = clean(principal?.name, 200);
     const microTitle = clean(microValue(micro, ['name']), 200);
@@ -336,8 +339,9 @@ export async function captureProduct(expectedUrl: string): Promise<CaptureResult
     }
 
     const variants = (principal && groupVariants.get(principal)) ?? [];
-    const grouped = Boolean(principal && typed(principal, 'ProductGroup'));
+    const grouped = Boolean(principal && groupVariants.has(principal));
     const offer = principal ? getOffer(principal) : {};
+    if (!grouped && offer.inStock !== undefined) product.inStock = offer.inStock;
     const microBarcode = grouped ? undefined : microValue(micro, ['gtin', 'gtin13', 'gtin14', 'gtin12', 'gtin8']);
     const visibleBarcode = grouped ? undefined : visible(section.querySelector('.product-ean, [data-product-ean], [data-product-gtin]'));
     const metadataPrice = attribute('meta[property="product:price:amount"], meta[property="og:price:amount"]');
@@ -376,14 +380,15 @@ export async function captureProduct(expectedUrl: string): Promise<CaptureResult
     if (!product.cost && allowPriceFallback && (microPrice || metadataPrice || visiblePrice)) warnings.add('The supplier price could not be read as an exact decimal.');
     if (product.cost && !product.currency) warnings.add('The supplier currency could not be confirmed.');
 
-    const imageCandidates: Array<{ value: unknown; alt?: string; method: Method }> = [];
-    const addStructuredImages = (value: unknown) => {
+    const imageCandidates: Array<{ value: unknown; alt?: string; method: Method; variant?: ProductVariant }> = [];
+    const addStructuredImages = (value: unknown, variant?: ProductVariant) => {
       for (const item of list(value, 16)) {
         const entry = resolve(item);
         imageCandidates.push({
           value: entry?.contentUrl ?? entry?.url ?? item,
           alt: clean(entry?.caption ?? entry?.name, 200),
           method: 'JSON-LD',
+          variant,
         });
       }
     };
@@ -451,7 +456,7 @@ export async function captureProduct(expectedUrl: string): Promise<CaptureResult
       }
       const accepted = [...combinations.values()].flatMap((entry) => {
         if (!entry) return [];
-        addStructuredImages(entry.images);
+        addStructuredImages(entry.images, entry.variant);
         return [entry.variant];
       });
       if (accepted.length) {
@@ -464,7 +469,7 @@ export async function captureProduct(expectedUrl: string): Promise<CaptureResult
     }
 
     const images = new Map<string, ProductImage>();
-    for (const { value, alt, method } of imageCandidates) {
+    for (const { value, alt, method, variant } of imageCandidates) {
       if (typeof value !== 'string' || value.startsWith('#')) continue;
       const address = safeUrl(value);
       if (!address) continue;
@@ -474,11 +479,13 @@ export async function captureProduct(expectedUrl: string): Promise<CaptureResult
       }
       address.search = '';
       address.hash = '';
-      if (address.href.length > 2048 || images.has(address.href)) continue;
-      if (images.size >= 8) {
+      if (address.href.length > 2048 || address.port) continue;
+      if (!images.has(address.href) && images.size >= 8) {
         warnings.add('Only the first eight product images were captured.');
-        break;
+        continue;
       }
+      if (variant) variant.imageUrl ??= address.href;
+      if (images.has(address.href)) continue;
       images.set(address.href, { url: address.href, ...(alt ? { alt } : {}), authorized: false });
       provenance.images ??= method;
     }

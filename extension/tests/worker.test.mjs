@@ -123,6 +123,50 @@ test('connects through a fixed HTTPS route and restricts credentials to that sto
   }
 });
 
+test('rejects stale store accounts and conflicting price rules before sending job data', async () => {
+  const base = 'https://shop.example';
+  const originalFetch = globalThis.fetch;
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests++;
+    return Response.json({ schemaVersion: 1, storeName: 'Fixture Shop', currency: 'USD', maxBatch: 20,
+      accountId: 31, features: ['markup', 'merchantSku'] });
+  };
+  try {
+    const connected = await deliver('connect', { base, username: 'test-retailer', password: 'synthetic fixture' });
+    assert.equal(connected.value.connection.accountId, 31);
+    for (const operation of ['history', 'cancel', 'retry', 'job', 'preview', 'submit']) {
+      const stale = await deliver(operation, { base, accountId: 32 });
+      assert.match(stale.error, /Connect to the WooCommerce store/);
+    }
+    const conflict = await deliver('preview', { base, accountId: 31, input: { items: [{ schemaVersion: 1 }], markup: '25', margin: '25' } });
+    assert.match(conflict.error, /one pricing rule/);
+    assert.equal(requests, 1);
+  } finally {
+    await deliver('disconnect', {});
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('distinguishes a missing job from an unavailable REST route', async () => {
+  const base = 'https://shop.example';
+  const originalFetch = globalThis.fetch;
+  const id = 'c3013435-cc54-42e5-bd2c-38e8607fcbfd';
+  let code = 'ls_grabber_not_found';
+  globalThis.fetch = async url => url.endsWith('/connection')
+    ? Response.json({ schemaVersion: 1, storeName: 'Fixture Shop', currency: 'USD', maxBatch: 20 })
+    : Response.json({ code }, { status: 404 });
+  try {
+    await deliver('connect', { base, username: 'test-retailer', password: 'synthetic fixture' });
+    assert.deepEqual(await deliver('job', { base, id }), { ok: true, value: null });
+    code = 'rest_no_route';
+    assert.match((await deliver('job', { base, id })).error, /route/);
+  } finally {
+    await deliver('disconnect', {});
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('rejects malformed item results before the panel can display or store them', async () => {
   const base = 'https://shop.example';
   const requestId = 'c3013435-cc54-42e5-bd2c-38e8607fcbfd';

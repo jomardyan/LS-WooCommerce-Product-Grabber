@@ -4,6 +4,13 @@ namespace Lolisoft\ProductGrabber;
 
 final class Pricing {
 	public const RULE = 'gross-margin-v1';
+	public const MARKUP = 'percentage-markup-v1';
+
+	public static function markup_basis_points( string $markup ): ?int {
+		return preg_match( '/^(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,2})?$/D', $markup )
+			? self::scaled_integer( $markup, 2 )
+			: null;
+	}
 
 	public static function margin_basis_points( string $margin ): ?int {
 		return preg_match( '/^(?:0|[1-9][0-9]?)(?:\.[0-9]{1,2})?$/D', $margin )
@@ -15,9 +22,16 @@ final class Pricing {
 		return (bool) preg_match( '/^(?:0|[1-9][0-9]{0,6})(?:\.[0-9]{1,4})?$/D', $cost );
 	}
 
-	public static function price( string $cost, int $margin, int $decimals ): string {
-		$denominator = 10_000 - $margin;
-		$numerator = self::scaled_integer( $cost, 4 ) * ( 10 ** $decimals );
+	public static function price( string $cost, int $rate, int $decimals, string $rule = self::RULE ): string {
+		$scaled = self::scaled_integer( $cost, 4 );
+		if ( self::MARKUP === $rule ) {
+			// Cost and multiplier each carry four decimal places. Round only once.
+			$numerator = $scaled * ( 10_000 + $rate );
+			$denominator = 10 ** ( 8 - $decimals );
+		} else {
+			$denominator = 10_000 - $rate;
+			$numerator = $scaled * ( 10 ** $decimals );
+		}
 
 		// Round half up in integer minor units.
 		$minor = intdiv( $numerator + intdiv( $denominator, 2 ), $denominator );

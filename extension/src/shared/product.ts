@@ -16,17 +16,27 @@ export function validMargin(value: string): boolean {
   return /^(?:0|[1-9]\d?)(?:\.\d{1,2})?$/.test(value);
 }
 
+export function validMarkup(value: string): boolean {
+  return /^(?:0|[1-9]\d{0,2})(?:\.\d{1,2})?$/.test(value);
+}
+
 export function optionSignature(variant: ProductVariant): string {
   return JSON.stringify(Object.entries(variant.options)
     .map(([name, value]) => [name.trim().toLowerCase(), value.trim().toLowerCase()])
     .sort(([a], [b]) => (a ?? '').localeCompare(b ?? '')));
 }
 
-export function importProduct(product: Product, descriptionAllowed: boolean): Product {
-  const { description, images, ...retained } = product;
+export function importProduct(product: Product, descriptionAllowed: boolean, excludedVariants: number[] = []): Product {
+  const { description, descriptionAuthorized: _consent, images, variants, ...retained } = product;
+  const selected = images?.filter(image => image.authorized);
+  const permitted = new Set(selected?.map(image => image.url));
+  const variations = variants?.filter((_, index) => !excludedVariants.includes(index)).map(({ imageUrl, ...variant }) =>
+    imageUrl && permitted.has(imageUrl) ? { ...variant, imageUrl } : variant,
+  );
   return {
     ...retained,
-    ...(descriptionAllowed && description ? { description } : {}),
-    ...(images ? { images: images.filter(image => image.authorized) } : {}),
+    ...(descriptionAllowed && description ? { description, descriptionAuthorized: true } : {}),
+    ...(selected ? { images: selected } : {}),
+    ...(variations ? { variants: variations } : {}),
   };
 }

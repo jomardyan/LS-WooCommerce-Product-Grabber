@@ -141,7 +141,7 @@ final class Jobs {
 		}
 	}
 
-	public static function add( string $client_id, string $hash, int $margin, array $items ): array|\WP_Error {
+	public static function add( string $client_id, string $hash, int $rate, array $items ): array|\WP_Error {
 		global $wpdb;
 		$owner = get_current_user_id();
 		$id = wp_generate_uuid4();
@@ -149,7 +149,7 @@ final class Jobs {
 		$result = $wpdb->query(
 			$wpdb->prepare(
 				'INSERT INTO %i (id,user_id,client_id,app_password,payload_hash,status,margin,items,next_run,created) VALUES (%s,%d,%s,%s,%s,%s,%d,%s,%d,%d) ON DUPLICATE KEY UPDATE id=id',
-				self::table(), $id, $owner, $client_id, rest_get_authenticated_app_password(), $hash, $status, $margin, wp_json_encode( $items ), time(), time()
+				self::table(), $id, $owner, $client_id, rest_get_authenticated_app_password(), $hash, $status, $rate, wp_json_encode( $items ), time(), time()
 			)
 		);
 		$row = $wpdb->get_row(
@@ -180,7 +180,7 @@ final class Jobs {
 	public static function list_jobs(): array {
 		global $wpdb;
 		$rows = $wpdb->get_results(
-			$wpdb->prepare( 'SELECT * FROM %i WHERE user_id=%d ORDER BY created DESC LIMIT 20', self::table(), get_current_user_id() ),
+			$wpdb->prepare( 'SELECT id,status,items,created FROM %i WHERE user_id=%d ORDER BY created DESC,id DESC LIMIT 20', self::table(), get_current_user_id() ),
 			ARRAY_A
 		);
 		return array( 'jobs' => array_map( array( self::class, 'public_row' ), $rows ) );
@@ -197,11 +197,14 @@ final class Jobs {
 		try {
 			$row = self::row( $id );
 			$items = self::items( $row );
+			if ( 'retry' === $action && ! array_filter( $items, array( self::class, 'retryable' ) ) ) {
+				return self::error( 'no_retry', __( 'No items can be retried. Review the product details and preview the batch again.', 'ls-woocommerce-product-grabber' ), 409 );
+			}
 			foreach ( $items as &$item ) {
 				if ( 'cancel' === $action && 'queued' === $item['status'] ) {
-					$item = array( 'status' => 'cancelled' );
+					$item = array( 'status' => 'cancelled', 'title' => $item['product']['title'] );
 				}
-				if ( 'retry' === $action && 'failed' === $item['status'] && isset( $item['product'] ) ) {
+				if ( 'retry' === $action && self::retryable( $item ) ) {
 					$item['status'] = 'queued';
 					$item['attempts'] = 0;
 					unset( $item['errors'] );
@@ -284,6 +287,7 @@ final class Jobs {
 			wp_set_current_user( $original_user );
 		}
 
+		$result['title'] = $item['product']['title'];
 		$items[ $index ] = in_array( $result['status'], array( 'created', 'duplicate' ), true )
 			? $result
 			: array_replace( $item, $result );
@@ -301,11 +305,68 @@ final class Jobs {
 		return json_decode( $row['items'], true, 64, JSON_THROW_ON_ERROR );
 	}
 
+	private static function retryable( array $item ): bool {
+		return 'failed' === $item['status'] && isset( $item['product'] ) && ( $item['retryable'] ?? true );
+	}
+
+	public static function render_history(): void {
+		global $wpdb;
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+		$rows = $wpdb->get_results(
+			$wpdb->prepare( 'SELECT id,status,items,created FROM %i ORDER BY created DESC,id DESC LIMIT 20', self::table() ),
+			ARRAY_A
+		);
+		?>
+		<h2><?php esc_html_e( 'Recent import jobs', 'ls-woocommerce-product-grabber' ); ?></h2>
+		<?php if ( ! $rows ) : ?>
+			<p><?php esc_html_e( 'Submitted imports will appear here.', 'ls-woocommerce-product-grabber' ); ?></p>
+			<?php return; ?>
+		<?php endif; ?>
+		<table class="widefat striped">
+			<thead><tr>
+				<th scope="col"><?php esc_html_e( 'Submitted', 'ls-woocommerce-product-grabber' ); ?></th>
+				<th scope="col"><?php esc_html_e( 'Status', 'ls-woocommerce-product-grabber' ); ?></th>
+				<th scope="col"><?php esc_html_e( 'Products', 'ls-woocommerce-product-grabber' ); ?></th>
+			</tr></thead>
+			<tbody>
+			<?php foreach ( $rows as $row ) : ?>
+				<tr>
+					<td><?php echo esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $row['created'] ) ); ?></td>
+					<td><?php echo esc_html( ucfirst( str_replace( '_', ' ', $row['status'] ) ) ); ?></td>
+					<td>
+						<?php foreach ( self::public_row( $row )['items'] as $item ) : ?>
+							<div>
+								<?php $title = $item['title'] ?: sprintf( __( 'Item %d', 'ls-woocommerce-product-grabber' ), $item['index'] + 1 ); ?>
+								<?php if ( isset( $item['editUrl'] ) ) : ?>
+									<a href="<?php echo esc_url( $item['editUrl'] ); ?>"><?php echo esc_html( $title ); ?></a>
+								<?php else : ?>
+									<?php echo esc_html( $title ); ?>
+								<?php endif; ?>
+								&middot; <?php echo esc_html( $item['status'] ); ?>
+								<?php foreach ( array_merge( $item['errors'] ?? array(), $item['warnings'] ?? array() ) as $notice ) : ?>
+									<p class="description"><?php echo esc_html( $notice ); ?></p>
+								<?php endforeach; ?>
+							</div>
+						<?php endforeach; ?>
+					</td>
+				</tr>
+			<?php endforeach; ?>
+			</tbody>
+		</table>
+		<?php
+	}
+
 	private static function public_row( array $row ): array {
 		$items = array();
 		foreach ( self::items( $row ) as $index => $item ) {
 			$result = array_intersect_key( $item, array_flip( array( 'status', 'errors', 'warnings', 'productId' ) ) );
 			$result['index'] = $index;
+			$result['title'] = $item['title'] ?? $item['product']['title'] ?? '';
+			if ( 'failed' === $item['status'] ) {
+				$result['retryable'] = self::retryable( $item );
+			}
 			if ( ! empty( $result['productId'] ) && current_user_can( 'edit_post', $result['productId'] ) ) {
 				$result['editUrl'] = admin_url( 'post.php?post=' . (int) $result['productId'] . '&action=edit', 'https' );
 			} else {
@@ -313,7 +374,7 @@ final class Jobs {
 			}
 			$items[] = $result;
 		}
-		return array( 'id' => $row['id'], 'status' => $row['status'], 'items' => $items );
+		return array( 'id' => $row['id'], 'status' => $row['status'], 'items' => $items, 'createdAt' => gmdate( 'c', (int) $row['created'] ) );
 	}
 
 	private static function save( string $id, array $items, int $due, ?string $app_password = null ): bool {

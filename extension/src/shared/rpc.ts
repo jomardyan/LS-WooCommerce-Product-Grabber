@@ -22,11 +22,12 @@ export interface Requests {
   connect: Credentials;
   disconnect: Record<string, never>;
   capture: { tabId: number; expectedUrl: string };
-  preview: { base: string; input: PreviewRequest };
-  submit: { base: string; input: JobRequest };
-  job: { base: string; id: string };
-  cancel: { base: string; id: string };
-  retry: { base: string; id: string };
+  preview: { base: string; input: PreviewRequest; accountId?: number };
+  submit: { base: string; input: JobRequest; accountId?: number };
+  history: { base: string; accountId?: number };
+  job: { base: string; id: string; accountId?: number };
+  cancel: { base: string; id: string; accountId?: number };
+  retry: { base: string; id: string; accountId?: number };
 }
 
 export interface Responses {
@@ -36,7 +37,8 @@ export interface Responses {
   capture: Capture;
   preview: Preview;
   submit: Job;
-  job: Job;
+  history: Job[];
+  job: Job | null;
   cancel: Job;
   retry: Job;
 }

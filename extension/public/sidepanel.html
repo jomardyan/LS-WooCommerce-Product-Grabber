@@ -30,7 +30,7 @@
   <main>
     <p id="notice" class="notice" role="status" hidden></p>
     <section id="capture-view" aria-labelledby="capture-heading">
-      <section class="card capture-card">
+      <section class="card capture-card" id="capture-card">
         <h2 id="capture-heading" tabindex="-1" data-i18n>Capture a product</h2>
         <p class="muted" data-i18n>Open an authorized supplier product page in this window.</p>
         <div class="source-band">
@@ -61,7 +61,15 @@
           </label>
           <div class="field-grid">
             <label><span data-i18n>Supplier SKU</span><input id="product-sku" maxlength="100"></label>
+            <label><span data-i18n>WooCommerce SKU</span><input id="merchant-sku" maxlength="100" placeholder="Optional"></label>
             <label><span data-i18n>EAN / GTIN</span><input id="product-gtin" inputmode="numeric" maxlength="14"></label>
+            <label id="stock-field"><span data-i18n>Availability</span>
+              <select id="product-stock">
+                <option value="" data-i18n>Unknown</option>
+                <option value="in" data-i18n>In stock</option>
+                <option value="out" data-i18n>Out of stock</option>
+              </select>
+            </label>
             <label><span data-i18n>Supplier cost</span><input id="product-cost" inputmode="decimal" maxlength="12" placeholder="0.00"></label>
             <label><span data-i18n>Currency code</span><input id="product-currency" maxlength="3" placeholder="USD"></label>
           </div>
@@ -70,6 +78,7 @@
             <p class="muted small" data-i18n>Select only images you have permission to reuse. The first selected image becomes the main image.</p>
             <button type="button" id="show-images" class="plain" data-i18n>Show supplier thumbnails</button>
             <div class="media-list" id="image-list"></div>
+            <p id="image-feedback" class="muted small" role="status" hidden></p>
           </details>
           <details id="variants-section">
             <summary><span data-i18n>Variations</span><span class="count" id="variant-count"></span></summary>
@@ -94,15 +103,23 @@
         <h2 data-i18n>Pricing &amp; destination</h2>
         <p id="destination" class="muted small"></p>
         <form id="preview-form" class="stack">
-          <label class="margin-field"><span data-i18n>Target gross margin (%)</span>
-            <input id="margin" required inputmode="decimal" maxlength="5" value="25">
-          </label>
-          <p class="muted small" data-i18n>Selling price = supplier cost ÷ (1 − margin). Use tax-exclusive costs in your store currency.</p>
+          <div class="field-grid">
+            <label><span data-i18n>Pricing rule</span>
+              <select id="pricing-rule">
+                <option value="margin" data-i18n>Gross margin</option>
+                <option id="markup-option" value="markup" data-i18n>Markup</option>
+              </select>
+            </label>
+            <label><span data-i18n>Rate (%)</span>
+              <input id="margin" required inputmode="decimal" maxlength="6" value="25">
+            </label>
+          </div>
+          <p id="pricing-explanation" class="muted small" data-i18n>Selling price = supplier cost ÷ (1 − margin). Use tax-exclusive costs in your store currency.</p>
           <button type="submit" class="primary wide" data-i18n>Preview selected products</button>
         </form>
       </section>
       <section class="card" id="preview-section" hidden aria-live="polite">
-        <h2 data-i18n>Import preview</h2>
+        <h2 id="preview-heading" tabindex="-1" data-i18n>Import preview</h2>
         <p id="preview-summary" class="muted small"></p>
         <div id="preview-list" class="card-list"></div>
         <button type="button" class="primary wide" id="submit-job"></button>

@@ -175,8 +175,17 @@ input:not([type="checkbox"]), textarea, select {
 textarea { resize: vertical; }
 .check { display: flex; align-items: flex-start; gap: 7px; cursor: pointer; font-size: .86rem; }
 input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; accent-color: #56844b; margin: .1em 0; }
-.field-grid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); }
-.margin-field { max-width: 18rem; }
+.field-grid { display: grid; align-items: start; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 305px) {
+  .field-grid { grid-template-columns: minmax(0, 1fr); }
+}
+h2[tabindex="-1"] { scroll-margin-block-start: 60px; }
+.media-row { display: flex; align-items: center; gap: 6px; }
+.media-row > label { flex: 1; }
+.media-row button { font-size: .8rem; }
+.media-row:first-child button { display: none; }
+.field-source { font-weight: 400; }
+.notice[data-tone="error"] { position: sticky; top: 50px; z-index: 1; }
 details { border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; }
 details > :not(summary) { margin-top: 8px; }
 summary { font-weight: 650; }

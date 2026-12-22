@@ -1,10 +1,10 @@
 import type { Job, Preview, PreviewRequest } from '../../../contracts/v1.js';
 import { element, find, messageOf, t, translatePage } from '../shared/locale.js';
 import {
-  draftPrefix, finalizeSubmission, savedEntries, saveDraft, saveJob, savePending,
+  finalizeSubmission, held, releasePending, removeDraft, restoreJobs, savedEntries, saveDraft, saveJob, savePending,
   type Draft, type JobReference, type PendingSubmission,
 } from '../shared/local.js';
-import { importProduct, validMargin } from '../shared/product.js';
+import { importProduct, validMargin, validMarkup } from '../shared/product.js';
 import { callWorker, type StoreSession } from '../shared/rpc.js';
 import { draftLink, hostPattern, httpsUrl, sourceLabel } from '../shared/urls.js';
 import { DraftEditor } from './editor.js';
@@ -23,6 +23,7 @@ const notice = find('notice');
 const captureButton = find<HTMLButtonElement>('capture-button');
 const consent = find<HTMLInputElement>('capture-consent');
 const margin = find<HTMLInputElement>('margin');
+const rule = find<HTMLSelectElement>('pricing-rule');
 const previewButton = find<HTMLFormElement>('preview-form').querySelector<HTMLButtonElement>('[type="submit"]')!;
 const submitButton = find<HTMLButtonElement>('submit-job');
 const views = [...document.querySelectorAll<HTMLButtonElement>('nav button[data-view]')];
@@ -101,7 +102,7 @@ function invalidPreview(): void {
 }
 
 const editor = new DraftEditor(draft => {
-  selected.add(draft.id);
+  if (selected.size < (connection.connection?.maxBatch ?? 20)) selected.add(draft.id);
   invalidPreview();
   report(t('Product reviewed and saved to the queue.'));
   show('queue');
@@ -109,15 +110,13 @@ const editor = new DraftEditor(draft => {
   perform(refreshLocal);
 }, report);
 
-function held(draft: Draft): boolean {
-  const matches = (item: { id: string; revision: string }) => item.id === draft.id && item.revision === draft.revision;
-  return entries.pending.some(item => item.drafts.some(matches))
-    || entries.jobs.some(ref => ref.drafts.some((item, index) => matches(item)
-      && ref.job.items.some(row => row.index === index && ['queued', 'running'].includes(row.status))));
+function fitsStore(record: { base: string; accountId?: number }): boolean {
+  return record.base === connection.base && !!connection.connection
+    && (record.accountId === undefined || record.accountId === connection.connection.accountId);
 }
 
 function selectedDrafts(): Draft[] {
-  return entries.drafts.filter(draft => selected.has(draft.id) && draft.reviewed && !held(draft));
+  return entries.drafts.filter(draft => selected.has(draft.id) && draft.reviewed && !held(draft, entries));
 }
 
 function renderCaptureButton(): void {
@@ -159,9 +158,6 @@ async function capture(): Promise<void> {
     if (!allowed) {
       throw new Error(t('Access was declined. Allow this supplier to capture the product.'));
     }
-    if (entries.drafts.length >= 50) {
-      throw new Error(t('The local queue is full. Import or remove a capture before adding another.'));
-    }
     const result = await callWorker('capture', { tabId: page.id, expectedUrl: page.url.href });
     if (!result.product) {
       throw new Error(result.warnings.join(' ') || t('No product information was found on this page.'));
@@ -169,7 +165,7 @@ async function capture(): Promise<void> {
     const existing = entries.drafts.find(draft => draft.product.sourceUrl === result.product?.sourceUrl);
     if (existing) {
       report(t('This source is already in your queue.'));
-      if (!held(existing)) {
+      if (!held(existing, entries)) {
         editor.open(existing);
       }
       return;
@@ -197,20 +193,21 @@ function renderQueue(): void {
   count.hidden = !entries.drafts.length;
   count.textContent = String(entries.drafts.length);
   const items = selectedDrafts();
-  const available = entries.drafts.filter(item => item.reviewed && !held(item));
+  const available = entries.drafts.filter(item => item.reviewed && !held(item, entries));
+  const limit = connection.connection?.maxBatch ?? 20;
   const selectReady = find<HTMLButtonElement>('select-ready');
   selectReady.hidden = available.length === 0;
-  selectReady.textContent = items.length === available.length ? t('Clear selection') : t('Select reviewed');
+  selectReady.textContent = items.length >= Math.min(available.length, limit) ? t('Clear selection') : t('Select reviewed');
   find('queue-summary').textContent = entries.drafts.length
     ? t('$1 of $2 selected for preview.', String(items.length), String(entries.drafts.length))
     : t('No captures yet. Capture a product to get started.');
 
   const rows = entries.drafts.map(draft => {
-    const locked = held(draft);
+    const locked = held(draft, entries);
     const row = element('article', { className: 'row-card' });
     const checkbox = element('input');
     checkbox.type = 'checkbox';
-    checkbox.disabled = !draft.reviewed || locked;
+    checkbox.disabled = !draft.reviewed || locked || (items.length >= limit && !selected.has(draft.id));
     checkbox.checked = !locked && selected.has(draft.id);
     checkbox.addEventListener('change', () => {
       if (checkbox.checked) {
@@ -236,9 +233,7 @@ function renderQueue(): void {
       }), button(t('Remove'), () => {
         if (window.confirm(t('Remove this capture from the local queue?'))) {
           perform(async () => {
-            await navigator.locks.request('draft-storage', async () => {
-              await chrome.storage.local.remove(draftPrefix + draft.id);
-            });
+            await removeDraft(draft);
             selected.delete(draft.id);
             invalidPreview();
             await refreshLocal();
@@ -268,9 +263,10 @@ async function previewBatch(): Promise<void> {
   }
   const batch = selectedDrafts();
   const rate = margin.value.trim();
-  if (!validMargin(rate)) {
+  const markup = rule.value === 'markup';
+  if (markup ? !validMarkup(rate) : !validMargin(rate)) {
     margin.focus();
-    throw new Error(t('Enter a margin from 0 to 99.99%.'));
+    throw new Error(markup ? t('Enter a markup from 0 to 999.99%.') : t('Enter a margin from 0 to 99.99%.'));
   }
   if (!batch.length || batch.length > info.maxBatch) {
     throw new Error(t('Select between 1 and $1 reviewed products.', String(info.maxBatch)));
@@ -279,15 +275,23 @@ async function previewBatch(): Promise<void> {
   invalidPreview();
   const turn = previewRevision;
   const base = connection.base;
-  const input = {
-    margin: rate,
-    items: batch.map(draft => importProduct(draft.product, draft.descriptionAllowed)),
-  };
+  const items = batch.map(draft => importProduct(draft.product, draft.descriptionAllowed, draft.excludedVariants));
+  if (items.some(item => item.inStock !== undefined) && !info.features?.includes('availability')) {
+    throw new Error(t('Update the companion plugin and reconnect to import availability, or choose Unknown.'));
+  }
+  if (items.some(item => item.variants?.some(variant => variant.imageUrl)) && !info.features?.includes('variantImages')) {
+    throw new Error(t('Update the companion plugin and reconnect to assign variation images.'));
+  }
+  if (items.some(item => item.merchantSku || item.variants?.some(variant => variant.merchantSku))
+      && !info.features?.includes('merchantSku')) {
+    throw new Error(t('Update the companion plugin and reconnect to import WooCommerce SKUs.'));
+  }
+  const input: PreviewRequest = markup ? { markup: rate, items } : { margin: rate, items };
   readingPreview = true;
   renderQueue();
   report(t('Checking prices and duplicates with your store…'));
   try {
-    const result = await callWorker('preview', { base, input });
+    const result = await callWorker('preview', { base, input, accountId: info.accountId });
     if (previewRevision !== turn || base !== connection.base || margin.value.trim() !== rate
         || !batch.every(draft => selectedDrafts().some(item => item.revision === draft.revision))) {
       report(t('The selection changed. Preview the current batch again.'));
@@ -295,6 +299,7 @@ async function previewBatch(): Promise<void> {
     }
     preview = { base, draftItems: batch, input, preview: result };
     renderPreview();
+    find('preview-heading').focus();
     report('');
   } finally {
     readingPreview = false;
@@ -334,9 +339,14 @@ function renderPreview(): void {
       if (product.cost && product.currency) {
         row.append(element('p', {
           className: 'small muted',
-          text: t('Supplier cost $1 · Target gross margin $2%', displayPrice(product.cost, product.currency), batch.input.margin),
+          text: batch.input.markup !== undefined
+            ? t('Supplier cost $1 · Markup $2%', displayPrice(product.cost, product.currency), batch.input.markup)
+            : t('Supplier cost $1 · Target gross margin $2%', displayPrice(product.cost, product.currency), batch.input.margin),
         }));
       }
+    }
+    if (product.merchantSku) {
+      row.append(element('p', { className: 'small muted', text: t('WooCommerce SKU $1', product.merchantSku) }));
     }
     item.variants?.forEach((variant, index) => {
       const options = Object.values(product.variants?.[index]?.options ?? {}).join(' / ');
@@ -375,15 +385,19 @@ async function submitBatch(): Promise<void> {
   const items = ready.flatMap(item => batch.input.items[item.index] ?? []);
   const record: PendingSubmission = {
     base: batch.base,
+    accountId: connection.connection?.accountId,
     startedAt: new Date().toISOString(),
     drafts: drafts.map(({ id, revision }) => ({ id, revision })),
     request: {
+      ...batch.input,
       items,
-      margin: batch.input.margin,
       requestId: crypto.randomUUID(),
       pricingContext: batch.preview.pricingContext,
     },
   };
+  if (new TextEncoder().encode(JSON.stringify(record.request)).byteLength > 1_000_000) {
+    throw new Error(t('This batch is too large. Import fewer items at a time.'));
+  }
   processingJob = true;
   renderPreview();
   try {
@@ -400,7 +414,7 @@ async function submitBatch(): Promise<void> {
 async function submitPending(record: PendingSubmission): Promise<void> {
   let job: Job;
   try {
-    job = await callWorker('submit', { base: record.base, input: record.request });
+    job = await callWorker('submit', { base: record.base, accountId: record.accountId, input: record.request });
   } catch (error) {
     await refreshLocal();
     show('jobs');
@@ -444,9 +458,15 @@ function renderJob(ref: JobReference): HTMLElement {
   const count = job.items.length;
   title.append(
     element('h3', { text: count === 1 ? t('1 product') : t('$1 products', String(count)) }),
-    statusBadge(labels[job.status], job.status === 'failed' ? 'error' : ''),
+    statusBadge(ref.unavailable ? t('Unavailable') : labels[job.status], ref.unavailable || job.status === 'failed' ? 'error' : ''),
   );
-  panel.append(title, element('p', { className: 'small muted', text: sourceLabel(ref.base) }));
+  const date = new Date(ref.startedAt);
+  const time = date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  panel.append(title, element('p', { className: 'small muted', text: t('$1 · $2', sourceLabel(ref.base), time) }));
+  if (ref.unavailable) {
+    panel.append(element('p', { text: t('This job is unavailable to this account. Check the store before submitting these products again.') }));
+    return panel;
+  }
   if (count > 0) {
     const progress = element('progress');
     const finished = job.items.filter(item => item.status !== 'queued' && item.status !== 'running').length;
@@ -457,7 +477,7 @@ function renderJob(ref: JobReference): HTMLElement {
   }
   for (const item of job.items) {
     const details = element('div', { className: 'job-item' });
-    const label = ref.titles[item.index] ?? t('Product $1', String(item.index + 1));
+    const label = ref.titles[item.index] || t('Product $1', String(item.index + 1));
     details.append(element('h3', { text: label }));
     const info = element('div', { className: 'actions' });
     info.append(statusBadge(labelsItem[item.status], item.status === 'failed' ? 'error' : ''));
@@ -474,7 +494,7 @@ function renderJob(ref: JobReference): HTMLElement {
     appendMessages(details, item.warnings);
     panel.append(details);
   }
-  const eligible = connection.base === ref.base && !!connection.connection && !processingJob;
+  const eligible = fitsStore(ref) && !processingJob && !jobRefreshRunning;
   const actions = element('div', { className: 'actions' });
   if (eligible && jobInProgress(job)) {
     actions.append(button(t('Cancel pending items'), () => {
@@ -483,7 +503,7 @@ function renderJob(ref: JobReference): HTMLElement {
       }
     }));
   }
-  if (eligible && !jobInProgress(job) && job.items.some(item => item.status === 'failed')) {
+  if (eligible && !jobInProgress(job) && job.items.some(item => item.status === 'failed' && item.retryable !== false)) {
     actions.append(button(t('Retry failed items'), () => perform(() => updateJob(ref, 'retry'))));
   }
   panel.append(actions);
@@ -491,8 +511,8 @@ function renderJob(ref: JobReference): HTMLElement {
 }
 
 function renderJobs(): void {
-  const storeJobs = entries.jobs.map(renderJob);
-  const pending = entries.pending.map(record => {
+  const storeJobs = entries.jobs.filter(fitsStore).map(renderJob);
+  const pending = entries.pending.filter(record => !connection.connection || fitsStore(record)).map(record => {
     const row = element('article', { className: 'row-card' });
     row.append(element('h3', { text: t('Submission not confirmed') }));
     row.append(element('p', { className: 'small muted', text: t('$1 products for $2', String(record.request.items.length), sourceLabel(record.base)) }));
@@ -506,18 +526,28 @@ function renderJobs(): void {
         renderJobs();
       }
     }));
-    retry.disabled = processingJob || !connection.connection || connection.base !== record.base;
-    row.append(retry);
+    retry.disabled = processingJob || !fitsStore(record);
+    const release = button(t('Return to queue'), () => {
+      if (window.confirm(t('Check the store for this job first. Returning to the queue removes this local retry reference. Any accepted job will continue.'))) {
+        perform(async () => {
+          await releasePending(record.request.requestId);
+          await refreshLocal();
+          show('queue');
+        });
+      }
+    });
+    release.disabled = processingJob;
+    row.append(retry, release);
     return row;
   });
 
-  find('jobs-summary').textContent = !storeJobs.length && !pending.length
-    ? t('Submitted imports and their WooCommerce draft links appear here.')
-    : connection.connection
-      ? t('Showing imports saved by this browser.')
-      : t('Connect to the destination store to refresh its imports.');
+  find('jobs-summary').textContent = !connection.connection
+    ? t('Connect to the destination store to refresh its imports.')
+    : !storeJobs.length && !pending.length
+      ? t('Select Refresh to load your 20 most recent store imports.')
+      : t('Showing imports for this store account.');
   find('job-list').replaceChildren(...pending, ...storeJobs);
-  find<HTMLButtonElement>('refresh-jobs').disabled = !connection.connection || jobRefreshRunning || !storeJobs.length;
+  find<HTMLButtonElement>('refresh-jobs').disabled = !connection.connection || jobRefreshRunning || processingJob;
 }
 
 async function updateJob(ref: JobReference, action: 'cancel' | 'retry'): Promise<void> {
@@ -527,7 +557,7 @@ async function updateJob(ref: JobReference, action: 'cancel' | 'retry'): Promise
   processingJob = true;
   renderJobs();
   try {
-    const job = await callWorker(action, { base: ref.base, id: ref.job.id });
+    const job = await callWorker(action, { base: ref.base, id: ref.job.id, accountId: ref.accountId });
     await saveJob({ ...ref, job });
     jobRefreshFailed = false;
     await refreshLocal();
@@ -541,19 +571,31 @@ async function updateJobs(manual: boolean): Promise<void> {
   if (!connection.connection || jobRefreshRunning || processingJob || (!manual && jobRefreshFailed)) {
     return;
   }
-  const matching = entries.jobs.filter(ref => ref.base === connection.base);
-  const refs = manual ? matching.slice(0, 10) : matching.filter(ref => jobInProgress(ref.job)).slice(-3);
-  if (!refs.length) {
+  const matching = entries.jobs.filter(fitsStore);
+  const running = matching.filter(ref => !ref.unavailable && jobInProgress(ref.job));
+  if (!manual && !running.length) {
     return;
   }
   jobRefreshRunning = true;
-  find<HTMLButtonElement>('refresh-jobs').disabled = true;
+  renderJobs();
   try {
     let changed = false;
+    const { base, connection: store } = connection;
+    const history = manual ? await callWorker('history', { base, accountId: store.accountId }) : [];
+    if (connection.base !== base || connection.connection?.accountId !== store.accountId) return;
+    if (history.length) {
+      await restoreJobs(base, store.accountId, history);
+      changed = true;
+    }
+    const recent = new Map(history.map(job => [job.id, job]));
+    const refs = manual ? matching.filter(ref => recent.has(ref.job.id) || jobInProgress(ref.job)) : running.slice(0, 3);
     for (const ref of refs) {
-      const job = await callWorker('job', { base: ref.base, id: ref.job.id });
-      if (JSON.stringify(ref.job) !== JSON.stringify(job)) {
-        await saveJob({ ...ref, job });
+      const job = recent.get(ref.job.id) ?? await callWorker('job', { base: ref.base, id: ref.job.id, accountId: ref.accountId });
+      if (!job) {
+        await saveJob({ ...ref, unavailable: true });
+        changed = true;
+      } else if (ref.unavailable || JSON.stringify(ref.job) !== JSON.stringify(job)) {
+        await saveJob({ ...ref, unavailable: false, job });
         changed = true;
       }
     }
@@ -569,13 +611,13 @@ async function updateJobs(manual: boolean): Promise<void> {
     throw error;
   } finally {
     jobRefreshRunning = false;
-    find<HTMLButtonElement>('refresh-jobs').disabled = !connection.connection || !entries.jobs.length;
+    renderJobs();
   }
 }
 
 async function refreshLocal(): Promise<void> {
   entries = await savedEntries();
-  const validIds = new Set(entries.drafts.map(item => item.id));
+  const validIds = new Set(entries.drafts.filter(item => !held(item, entries)).map(item => item.id));
   for (const id of selected) {
     if (!validIds.has(id)) {
       selected.delete(id);
@@ -592,11 +634,18 @@ async function refreshConnection(): Promise<void> {
   const previous = connection;
   connection = await callWorker('session', {});
   if (connection.base !== previous.base || connection.connection?.storeName !== previous.connection?.storeName
+      || connection.connection?.accountId !== previous.connection?.accountId
       || connection.connection?.currency !== previous.connection?.currency) {
     invalidPreview();
     jobRefreshFailed = false;
   }
   const status = find('store-status');
+  const markupOption = find<HTMLOptionElement>('markup-option');
+  markupOption.disabled = !connection.connection?.features?.includes('markup');
+  if (markupOption.disabled && rule.value === 'markup') {
+    rule.value = 'margin';
+    rule.dispatchEvent(new Event('change'));
+  }
   status.classList.toggle('connected', !!connection.connection);
   status.textContent = connection.connection
     ? t('Connected · $1', connection.connection.storeName)
@@ -618,11 +667,12 @@ find('open-settings').addEventListener('click', () => perform(async () => {
 consent.addEventListener('change', renderCaptureButton);
 captureButton.addEventListener('click', () => perform(capture));
 find('select-ready').addEventListener('click', () => {
-  const available = entries.drafts.filter(item => item.reviewed && !held(item));
-  const all = available.every(item => selected.has(item.id));
+  const available = entries.drafts.filter(item => item.reviewed && !held(item, entries));
+  const limit = connection.connection?.maxBatch ?? 20;
+  const all = selectedDrafts().length >= Math.min(available.length, limit);
   selected.clear();
   if (!all) {
-    available.forEach(item => selected.add(item.id));
+    available.slice(0, limit).forEach(item => selected.add(item.id));
   }
   invalidPreview();
   renderQueue();
@@ -632,6 +682,12 @@ find('preview-form').addEventListener('submit', event => {
   perform(previewBatch);
 });
 margin.addEventListener('input', invalidPreview);
+rule.addEventListener('change', () => {
+  invalidPreview();
+  find('pricing-explanation').textContent = rule.value === 'markup'
+    ? t('Selling price = supplier cost × (1 + markup). Use tax-exclusive costs in your store currency.')
+    : t('Selling price = supplier cost ÷ (1 − margin). Use tax-exclusive costs in your store currency.');
+});
 submitButton.addEventListener('click', () => perform(submitBatch));
 find('refresh-jobs').addEventListener('click', () => perform(() => updateJobs(true)));
 chrome.tabs.onActivated.addListener(() => perform(refreshActive));

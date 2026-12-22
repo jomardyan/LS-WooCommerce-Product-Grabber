@@ -7,6 +7,8 @@ export interface ProductImage {
 export interface ProductVariant {
   options: Record<string, string>;
   sku?: string;
+  merchantSku?: string;
+  imageUrl?: string;
   gtin?: string;
   cost?: string;
   currency?: string;
@@ -18,7 +20,10 @@ export interface Product {
   sourceUrl: string;
   title: string;
   description?: string;
+  descriptionAuthorized?: boolean;
   sku?: string;
+  merchantSku?: string;
+  inStock?: boolean;
   gtin?: string;
   cost?: string;
   currency?: string;
@@ -30,14 +35,16 @@ export interface Product {
 export interface Connection {
   schemaVersion: 1;
   storeName: string;
+  accountId?: number;
   currency: string;
   maxBatch: number;
+  features?: string[];
 }
 
-export interface PreviewRequest {
-  items: Product[];
-  margin: string;
-}
+export type PreviewRequest = { items: Product[] } & (
+  | { margin: string; markup?: never }
+  | { markup: string; margin?: never }
+);
 
 export interface PreviewItem {
   index: number;
@@ -55,22 +62,25 @@ export interface Preview {
   pricingContext?: string;
 }
 
-export interface JobRequest extends PreviewRequest {
+export type JobRequest = PreviewRequest & {
   requestId: string;
   pricingContext?: string;
-}
+};
 
 export interface JobItem {
   index: number;
+  title?: string;
   status: "queued" | "running" | "created" | "duplicate" | "failed" | "cancelled";
   productId?: number;
   editUrl?: string;
+  retryable?: boolean;
   errors?: string[];
   warnings?: string[];
 }
 
 export interface Job {
   id: string;
+  createdAt?: string;
   status: "queued" | "running" | "completed" | "partially_completed" | "failed" | "cancelled";
   items: JobItem[];
 }

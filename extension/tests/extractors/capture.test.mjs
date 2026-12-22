@@ -169,6 +169,30 @@ test('supplier capture runs from serialized code in an isolated Chromium world',
     assert.equal(provenance.variants, 'JSON-LD');
   });
 
+  await t.test('preserves a Product’s explicit variants and their shared or distinct image URLs', async () => {
+    const { product } = await browser.capture('/mug', jsonLd({
+      '@type': 'Product', name: 'Stoneware mug', image: '/sage.jpg', variesBy: 'https://schema.org/color',
+      hasVariant: [
+        { '@type': 'Product', color: 'Sage', image: '/sage.jpg' },
+        { '@type': 'Product', color: 'Ochre', image: '/ochre.jpg' },
+      ],
+    }));
+    assert.deepEqual(product.images.map(item => item.authorized), [false, false]);
+    assert.deepEqual(product.variants.map(item => item.imageUrl), [origin + '/sage.jpg', origin + '/ochre.jpg']);
+  });
+
+  await t.test('reads stock on simple products and separates sale prices from struck-through prices', async () => {
+    const simple = await browser.capture('/tea', jsonLd({
+      '@type': 'Product', name: 'Tea', image: '/tea.jpg',
+      offers: { '@type': 'Offer', price: '12', priceCurrency: 'EUR', availability: 'https://schema.org/InStock' },
+    }));
+    assert.equal(simple.product.inStock, true);
+    const sale = await browser.capture('/sale', '<html lang="en-US"><main class="product"><h1>Saucer</h1><p class="product-price"><del>USD 22.00</del> <ins>USD 14.00</ins></p><form class="cart"></form></main></html>');
+    assert.equal(sale.product.cost, '14.00');
+    const ambiguous = await browser.capture('/sale-pair', '<main class="product"><h1>Saucer</h1><p class="product-price">$22 $14</p><form class="cart"></form></main>');
+    assert.equal(ambiguous.product.cost, undefined);
+  });
+
   await t.test('captures localized prices and preserves only safe source identity parameters', async () => {
     const { product, provenance } = await browser.capture('/item?sku=0007&session=private', `
       <html lang="de-DE"><head><link rel="canonical" href="/item"></head><body>

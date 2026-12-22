@@ -37,5 +37,12 @@ export function draftLink(value: string | undefined, destination: string): strin
 
 export function sourceLabel(value: string): string {
   const url = httpsUrl(value);
-  return url.hostname + (url.pathname === '/' ? '' : url.pathname);
+  const identity = new URLSearchParams();
+  for (const [key, entry] of url.searchParams) {
+    if (/^(?:id|product|product_?id|pid|item|item_?id|sku|variant|variation)$/i.test(key)
+        && /^[\p{L}\p{N}_.~-]{1,80}$/u.test(entry)) {
+      identity.append(key, entry);
+    }
+  }
+  return url.host + (url.pathname === '/' ? '' : url.pathname) + (identity.size ? '?' + identity : '');
 }

@@ -3,7 +3,8 @@
   "description": "WooCommerce companion for the LS WooCommerce Product Grabber extension",
   "type": "wordpress-plugin",
   "require": {
-    "php": ">=8.2"
+    "php": ">=8.2",
+    "ext-mbstring": "*"
   },
   "suggest": {
     "ext-curl": "Required for authorized image transfers that pin a public IPv4 address"

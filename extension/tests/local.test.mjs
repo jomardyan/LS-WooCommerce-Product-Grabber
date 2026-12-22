@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { finalizeSubmission, saveDraft, savedEntries, saveJob, savePending } from '../dist/shared/local.js';
+import { finalizeSubmission, releasePending, removeDraft, restoreJobs, saveDraft, savedEntries, saveJob, savePending } from '../dist/shared/local.js';
 
 const storage = {};
 globalThis.chrome = {
@@ -58,7 +58,8 @@ test('reconciles an accepted submission and preserves failed, cancelled, and rev
   assert.equal(queued.pending.length, 0);
   assert.equal(queued.drafts.length, 4);
   assert.equal(queued.jobs[0].base, submission.base);
-  await saveDraft({ ...originals[3], revision: 'modified-in-other-window' });
+  // Simulate a change from a legacy client that did not check locks.
+  await chrome.storage.local.set({ 'draft:revised': { ...originals[3], revision: 'modified-in-other-window' } });
 
   await saveJob({
     ...queued.jobs[0],
@@ -75,4 +76,40 @@ test('reconciles an accepted submission and preserves failed, cancelled, and rev
   });
   const completed = await savedEntries();
   assert.deepEqual(completed.drafts.map(item => item.id).sort(), ['cancelled', 'failed', 'revised']);
+});
+
+test('prevents stale edits, removals and double submission, then recovers an uncertain import', async () => {
+  const first = draft('concurrent');
+  await saveDraft(first);
+  const edited = { ...first, revision: 'edited' };
+  await saveDraft(edited, first.revision);
+  await assert.rejects(saveDraft(first, first.revision), /changed/);
+  await assert.rejects(removeDraft(first), /changed/);
+  const request = { requestId: 'uncertain', items: [first.product], markup: '25' };
+  const record = { request, drafts: [first] };
+  await assert.rejects(savePending(record), /changed/);
+  record.drafts = [edited];
+  await savePending(record);
+  await assert.rejects(savePending(record), /import/);
+  await assert.rejects(removeDraft(edited), /import/);
+  await releasePending(request.requestId);
+  await removeDraft(edited);
+  assert.equal((await savedEntries()).pending.length, 0);
+});
+
+test('restores job history with account and title, preserving existing local draft references', async () => {
+  const remote = { id: 'from-store', createdAt: '2026-02-01T10:00:00Z', status: 'completed',
+    items: [{ index: 0, status: 'created', title: 'Desk lamp' }] };
+  const existing = { ...remote, id: 'local-reference' };
+  await chrome.storage.local.set({ 'job:local-reference': {
+    base: 'https://store.example', accountId: 42, job: existing, startedAt: remote.createdAt,
+    drafts: [{ id: 'preserved', revision: 'original' }], titles: ['Desk lamp'],
+  } });
+  await restoreJobs('https://store.example', 42, [remote, existing]);
+  const { jobs } = await savedEntries();
+  const recovered = jobs.find(ref => ref.job.id === remote.id);
+  assert.equal(recovered.accountId, 42);
+  assert.equal(recovered.startedAt, remote.createdAt);
+  assert.deepEqual(recovered.titles, ['Desk lamp']);
+  assert.equal(jobs.find(ref => ref.job.id === existing.id).drafts[0].id, 'preserved');
 });

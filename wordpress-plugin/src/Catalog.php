@@ -3,11 +3,11 @@
 namespace Lolisoft\ProductGrabber;
 
 final class Catalog {
-	public static function pricing_context(): string {
-		return implode( ':', array( Pricing::RULE, get_woocommerce_currency(), wc_get_price_decimals(), (int) wc_prices_include_tax() ) );
+	public static function pricing_context( string $rule = Pricing::RULE ): string {
+		return implode( ':', array( $rule, get_woocommerce_currency(), wc_get_price_decimals(), (int) wc_prices_include_tax() ) );
 	}
 
-	public static function inspect( array $product, int $margin ): array {
+	public static function inspect( array $product, int $rate, string $rule = Pricing::RULE ): array {
 		$currency = get_woocommerce_currency();
 		$decimals = wc_get_price_decimals();
 		$errors = array();
@@ -28,7 +28,7 @@ final class Catalog {
 			} elseif ( wc_prices_include_tax() ) {
 				$errors[] = __( 'Automatic pricing requires WooCommerce prices entered exclusive of tax. Clear the captured cost to create an unpriced draft.', 'ls-woocommerce-product-grabber' );
 			} else {
-				$prices[ $index ] = Pricing::price( $entry['cost'], $margin, $decimals );
+				$prices[ $index ] = Pricing::price( $entry['cost'], $rate, $decimals, $rule );
 			}
 		}
 
@@ -56,8 +56,12 @@ final class Catalog {
 			$warnings[] = __( 'This store account cannot upload selected images.', 'ls-woocommerce-product-grabber' );
 		}
 
-		$duplicate = self::find_duplicate( $product );
-		if ( $duplicate ) {
+		$matches = self::matching_products( $product );
+		if ( count( $matches ) > 1 ) {
+			$result['status'] = 'invalid';
+			$result['errors'] = array( __( 'The identifiers match different store products. Check the source, SKUs and GTINs.', 'ls-woocommerce-product-grabber' ) );
+		} elseif ( $matches ) {
+			$duplicate = $matches[0];
 			$result['status'] = 'duplicate';
 			if ( current_user_can( 'edit_post', $duplicate ) ) {
 				$result['duplicateId'] = $duplicate;
@@ -76,8 +80,11 @@ final class Catalog {
 		$host = wp_parse_url( $product['sourceUrl'], PHP_URL_HOST );
 		$keys = array( hash( 'sha256', 'url|' . $product['sourceUrl'] ) );
 		foreach ( array( $product, ...$product['variants'] ) as $entry ) {
-			if ( ! empty( $entry['sku'] ) ) {
+			if ( isset( $entry['sku'] ) ) {
 				$keys[] = hash( 'sha256', 'sku|' . $host . '|' . mb_strtolower( $entry['sku'] ) );
+			}
+			if ( isset( $entry['merchantSku'] ) ) {
+				$keys[] = hash( 'sha256', 'merchant-sku|' . mb_strtolower( $entry['merchantSku'] ) );
 			}
 			if ( ! empty( $entry['gtin'] ) ) {
 				$keys[] = hash( 'sha256', 'gtin|' . Payload::gtin_key( $entry['gtin'] ) );
@@ -86,42 +93,48 @@ final class Catalog {
 		return array_values( array_unique( $keys ) );
 	}
 
-	private static function find_duplicate( array $product ): int {
+	private static function matching_products( array $product ): array {
 		$existing = get_posts(
 			array(
 				'post_type' => 'product',
 				'post_status' => array_values( get_post_stati() ),
 				'fields' => 'ids',
-				'numberposts' => 1,
+				'numberposts' => 2,
 				'meta_query' => array( array( 'key' => '_ls_grabber_identity', 'value' => self::identities( $product ), 'compare' => 'IN' ) ),
 			)
 		);
-		if ( $existing ) {
-			return (int) $existing[0];
-		}
-
 		foreach ( array( $product, ...$product['variants'] ) as $entry ) {
+			if ( isset( $entry['merchantSku'] ) ) {
+				$existing[] = wc_get_product_id_by_sku( $entry['merchantSku'] );
+			}
 			if ( empty( $entry['gtin'] ) ) {
 				continue;
 			}
 			$key = ltrim( $entry['gtin'], '0' );
-			foreach ( array( 8, 12, 13, 14 ) as $length ) {
+			foreach ( array_unique( array( strlen( $entry['gtin'] ), 14, 13, 12, 8 ) ) as $length ) {
 				if ( strlen( $key ) > $length ) {
 					continue;
 				}
 				$id = wc_get_product_id_by_global_unique_id( str_pad( $key, $length, '0', STR_PAD_LEFT ) );
 				if ( $id ) {
-					return 'product_variation' === get_post_type( $id ) ? wp_get_post_parent_id( $id ) : $id;
+					$existing[] = $id;
+					break;
 				}
 			}
 		}
-		return 0;
+		$parents = array();
+		foreach ( array_unique( array_filter( $existing ) ) as $id ) {
+			$parent = 'product_variation' === get_post_type( $id ) ? wp_get_post_parent_id( $id ) : $id;
+			$parents[] = (int) ( $parent ?: $id );
+		}
+		return array_values( array_unique( $parents ) );
 	}
 
-	public static function create( array $source, int $margin, string $operation, array $approved_prices ): array {
+	public static function create( array $source, int $rate, string $operation, array $approved_prices ): array {
 		$slug = 'ls-grabber-' . $operation;
 		$id = self::post_id( $slug, 'product' );
-		$preview = self::inspect( $source, $margin );
+		$rule = $approved_prices['rule'];
+		$preview = self::inspect( $source, $rate, $rule );
 		if ( ! $id && 'duplicate' === $preview['status'] ) {
 			$result = array( 'status' => 'duplicate' );
 			if ( isset( $preview['duplicateId'] ) ) {
@@ -129,14 +142,14 @@ final class Catalog {
 			}
 			return $result;
 		}
-		$prices = self::price_snapshot( $preview );
+		$prices = self::price_snapshot( $preview, $rule );
 		if ( 'invalid' === $preview['status'] || $prices !== $approved_prices ) {
-			return array( 'status' => 'failed', 'errors' => $preview['errors'] ?? array( __( 'Store pricing changed after submission. Preview and submit this item again.', 'ls-woocommerce-product-grabber' ) ) );
+			return array( 'status' => 'failed', 'retryable' => false, 'errors' => $preview['errors'] ?? array( __( 'Store pricing changed after submission. Preview and submit this item again.', 'ls-woocommerce-product-grabber' ) ) );
 		}
 
 		$product = $source['variants'] ? new \WC_Product_Variable( $id ) : new \WC_Product_Simple( $id );
 		if ( $id && ( 'draft' !== $product->get_status() || ! current_user_can( 'edit_post', $id ) ) ) {
-			return array( 'status' => 'failed', 'errors' => array( __( 'The existing product changed or is no longer editable by this account.', 'ls-woocommerce-product-grabber' ) ) );
+			return array( 'status' => 'failed', 'retryable' => false, 'errors' => array( __( 'The existing product changed or is no longer editable by this account.', 'ls-woocommerce-product-grabber' ) ) );
 		}
 		if ( $product->get_meta( '_ls_grabber_complete' ) ) {
 			return self::created( $id, (array) $product->get_meta( '_ls_grabber_warnings' ) );
@@ -159,15 +172,19 @@ final class Catalog {
 			$product->set_slug( $slug );
 			$product->set_name( $source['title'] );
 			$product->set_description( $source['description'] );
-			$product->set_stock_status( 'outofstock' );
+			if ( ! empty( $source['descriptionAuthorized'] ) ) {
+				$product->update_meta_data( '_ls_grabber_description_authorized', gmdate( 'c' ) );
+			}
+			$product->set_stock_status( ! empty( $source['inStock'] ) ? 'instock' : 'outofstock' );
 			$stored_identities = $product->get_meta( '_ls_grabber_identity', false );
 			$stored_keys = array_map( fn ( $entry ): string => $entry->get_data()['value'], $stored_identities );
 			foreach ( array_diff( $identities, $stored_keys ) as $identity ) {
 				$product->add_meta_data( '_ls_grabber_identity', $identity );
 			}
 			$product->update_meta_data( '_ls_grabber_source_url', $source['sourceUrl'] );
-			$product->update_meta_data( '_ls_grabber_pricing_rule', Pricing::RULE );
-			$product->update_meta_data( '_ls_grabber_margin_basis_points', $margin );
+			$product->update_meta_data( '_ls_grabber_pricing_rule', $rule );
+			$rate_key = Pricing::MARKUP === $rule ? '_ls_grabber_markup_basis_points' : '_ls_grabber_margin_basis_points';
+			$product->update_meta_data( $rate_key, $rate );
 			if ( isset( $source['capturedAt'] ) ) {
 				$product->update_meta_data( '_ls_grabber_captured_at', $source['capturedAt'] );
 			}
@@ -183,13 +200,6 @@ final class Catalog {
 		}
 		Jobs::link_identities( $operation, $id );
 
-		foreach ( $source['variants'] as $index => $variant ) {
-			self::save_variant( $variant, $prices['variants'][ $index ], $id, $slug . '-v' . $index );
-		}
-		if ( $source['variants'] ) {
-			\WC_Product_Variable::sync( $product );
-		}
-
 		$warnings = array();
 		$attachments = array();
 		foreach ( $source['images'] as $image ) {
@@ -197,12 +207,19 @@ final class Catalog {
 			if ( is_wp_error( $image_id ) ) {
 				$warnings[] = $image_id->get_error_message();
 			} else {
-				$attachments[] = $image_id;
+				$attachments[ $image['url'] ] = $image_id;
 			}
+		}
+		foreach ( $source['variants'] as $index => $variant ) {
+			$image_id = $attachments[ $variant['imageUrl'] ?? '' ] ?? 0;
+			self::save_variant( $variant, $prices['variants'][ $index ], $id, $slug . '-v' . $index, $image_id );
+		}
+		if ( $source['variants'] ) {
+			\WC_Product_Variable::sync( $product );
 		}
 		if ( $attachments ) {
 			$product->set_image_id( array_shift( $attachments ) );
-			$product->set_gallery_image_ids( $attachments );
+			$product->set_gallery_image_ids( array_values( $attachments ) );
 		}
 		$product->update_meta_data( '_ls_grabber_complete', true );
 		$product->update_meta_data( '_ls_grabber_warnings', $warnings );
@@ -210,13 +227,13 @@ final class Catalog {
 		return self::created( $id, $warnings );
 	}
 
-	public static function price_snapshot( array $preview ): array {
+	public static function price_snapshot( array $preview, string $rule = Pricing::RULE ): array {
 		return array(
 			'currency' => $preview['currency'],
 			'price' => $preview['price'] ?? '',
 			'variants' => array_map( fn ( $entry ): string => ( (array) $entry )['price'] ?? '', $preview['variants'] ),
 			'includesTax' => wc_prices_include_tax(),
-			'rule' => Pricing::RULE,
+			'rule' => $rule,
 		);
 	}
 
@@ -239,13 +256,16 @@ final class Catalog {
 		return $result;
 	}
 
-	private static function save_variant( array $source, string $price, int $parent_id, string $slug ): void {
+	private static function save_variant( array $source, string $price, int $parent_id, string $slug, int $image_id ): void {
 		$id = self::post_id( $slug, 'product_variation', $parent_id );
 		$variant = new \WC_Product_Variation( $id );
 		if ( $variant->get_meta( '_ls_grabber_initialized' ) ) {
 			return;
 		}
 		$variant->set_parent_id( $parent_id );
+		if ( $image_id ) {
+			$variant->set_image_id( $image_id );
+		}
 		$variant->set_slug( $slug );
 		$options = array();
 		foreach ( $source['options'] as $name => $value ) {
@@ -262,6 +282,9 @@ final class Catalog {
 	}
 
 	private static function set_commercial( \WC_Product $product, array $source, string $price ): void {
+		if ( isset( $source['merchantSku'] ) ) {
+			$product->set_sku( $source['merchantSku'] );
+		}
 		if ( '' !== $price ) {
 			$product->set_regular_price( $price );
 			$product->set_price( $price );

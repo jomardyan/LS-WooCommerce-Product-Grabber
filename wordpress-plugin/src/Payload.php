@@ -28,12 +28,25 @@ final class Payload {
 		}
 		$product['title'] = $title;
 		$product['sourceUrl'] = $url;
+		if ( array_key_exists( 'inStock', $raw ) ) {
+			if ( ! is_bool( $raw['inStock'] ) ) {
+				return self::error( __( 'Stock availability must be true or false.', 'ls-woocommerce-product-grabber' ) );
+			}
+			$product['inStock'] = $raw['inStock'];
+		}
 
 		$description = $raw['description'] ?? '';
 		if ( ! is_string( $description ) || mb_strlen( $description ) > 12_000 ) {
 			return self::error( __( 'Description exceeds the allowed length.', 'ls-woocommerce-product-grabber' ) );
 		}
 		$product['description'] = wp_kses( $description, self::DESCRIPTION_TAGS );
+		// Earlier v1 clients only sent descriptions that the merchant approved.
+		if ( array_key_exists( 'descriptionAuthorized', $raw ) ) {
+			if ( ! is_bool( $raw['descriptionAuthorized'] ) || ( ! $raw['descriptionAuthorized'] && '' !== $description ) ) {
+				return self::error( __( 'Approve reuse of the description or omit it from the import.', 'ls-woocommerce-product-grabber' ) );
+			}
+			$product['descriptionAuthorized'] = $raw['descriptionAuthorized'] && '' !== $product['description'];
+		}
 
 		$images = $raw['images'] ?? array();
 		if ( ! is_array( $images ) || ! array_is_list( $images ) || count( $images ) > 8 ) {
@@ -54,8 +67,6 @@ final class Payload {
 			}
 			$product['images'][ $asset ] = array( 'url' => $asset, 'alt' => $alt );
 		}
-		$product['images'] = array_values( $product['images'] );
-
 		$variants = $raw['variants'] ?? array();
 		if ( ! is_array( $variants ) || ! array_is_list( $variants ) || count( $variants ) > 50 ) {
 			return self::error( __( 'Include no more than 50 explicit variations.', 'ls-woocommerce-product-grabber' ) );
@@ -63,11 +74,26 @@ final class Payload {
 		$product['variants'] = array();
 		$combinations = array();
 		$gtins = empty( $product['gtin'] ) ? array() : array( self::gtin_key( $product['gtin'] ) );
+		$skus = isset( $product['merchantSku'] ) ? array( mb_strtolower( $product['merchantSku'] ) ) : array();
 		$names = null;
 		foreach ( $variants as $raw_variant ) {
 			$variant = self::variant( $raw_variant );
 			if ( is_wp_error( $variant ) ) {
 				return $variant;
+			}
+			if ( isset( $variant['merchantSku'] ) ) {
+				$sku = mb_strtolower( $variant['merchantSku'] );
+				if ( in_array( $sku, $skus, true ) ) {
+					return self::error( __( 'Give each product and variation a distinct WooCommerce SKU.', 'ls-woocommerce-product-grabber' ) );
+				}
+				$skus[] = $sku;
+			}
+			if ( isset( $raw_variant['imageUrl'] ) ) {
+				$image = self::url( $raw_variant['imageUrl'], true );
+				if ( ! $image || ! isset( $product['images'][ $image ] ) ) {
+					return self::error( __( 'Choose an authorized product image for the variation.', 'ls-woocommerce-product-grabber' ) );
+				}
+				$variant['imageUrl'] = $image;
 			}
 			$options = $variant['options'];
 			$names ??= array_keys( $options );
@@ -80,6 +106,7 @@ final class Payload {
 			$gtins[] = $gtin;
 			$product['variants'][] = $variant;
 		}
+		$product['images'] = array_values( $product['images'] );
 		$captured_at = $raw['capturedAt'] ?? null;
 		if ( is_string( $captured_at ) && preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/D', $captured_at ) ) {
 			$product['capturedAt'] = $captured_at;
@@ -120,6 +147,13 @@ final class Payload {
 
 	private static function commercial( array $raw ): array|\WP_Error {
 		$entry = array();
+		if ( array_key_exists( 'merchantSku', $raw ) ) {
+			$merchant_sku = self::text( $raw['merchantSku'], 100 );
+			if ( null === $merchant_sku || '' === $merchant_sku || $merchant_sku !== $raw['merchantSku'] ) {
+				return self::error( __( 'Enter a plain WooCommerce SKU of up to 100 characters.', 'ls-woocommerce-product-grabber' ) );
+			}
+			$entry['merchantSku'] = $merchant_sku;
+		}
 		$sku = self::text( $raw['sku'] ?? '', 100 );
 		$gtin = $raw['gtin'] ?? '';
 		$cost = $raw['cost'] ?? '';

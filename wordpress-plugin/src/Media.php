@@ -50,6 +50,7 @@ final class Media {
 				<textarea name="<?php echo esc_attr( self::OPTION ); ?>" id="ls-grabber-media" rows="8" cols="55"><?php echo esc_textarea( get_option( self::OPTION, '' ) ); ?></textarea>
 				<?php submit_button(); ?>
 			</form>
+			<?php Jobs::render_history(); ?>
 		</div>
 		<?php
 	}
@@ -118,7 +119,7 @@ final class Media {
 				CURLOPT_CONNECTTIMEOUT => 3,
 				CURLOPT_TIMEOUT => 6,
 				CURLOPT_WRITEFUNCTION => $writer,
-				CURLOPT_USERAGENT => 'LS-WooCommerce-Product-Grabber/0.1',
+				CURLOPT_USERAGENT => 'LS-WooCommerce-Product-Grabber/0.2',
 			)
 		);
 		$downloaded = $configured && curl_exec( $curl ) && 200 === curl_getinfo( $curl, CURLINFO_RESPONSE_CODE );
@@ -162,6 +163,9 @@ final class Media {
 	}
 
 	private static function public_address( string $host ): ?string {
+		if ( ! function_exists( 'dns_get_record' ) ) {
+			return null;
+		}
 		$records = dns_get_record( $host, DNS_A );
 		if ( ! $records ) {
 			return null;

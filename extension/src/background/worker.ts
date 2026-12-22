@@ -2,6 +2,7 @@ import type { Connection, Job, JobRequest, Preview, PreviewRequest } from '../..
 import { captureProduct } from '../extractors/capture.js';
 import type { Capture, Credentials, Requests, StoreSession } from '../shared/rpc.js';
 import { hostPattern, httpsUrl, storeBase } from '../shared/urls.js';
+import { validMargin, validMarkup } from '../shared/product.js';
 
 const namespace = '/wp-json/ls-product-grabber/v1';
 const maxBytes = 1_000_000;
@@ -109,15 +110,22 @@ async function connect(data: Record<string, unknown>): Promise<StoreSession> {
     currency: connection.currency,
     maxBatch: connection.maxBatch,
   };
+  if (typeof connection.accountId === 'number' && Number.isSafeInteger(connection.accountId) && connection.accountId > 0) {
+    info.accountId = connection.accountId;
+  }
+  if (Array.isArray(connection.features)) {
+    info.features = connection.features.filter((value): value is string => typeof value === 'string').slice(0, 20);
+  }
   await chrome.storage.local.set({ storeBaseUrl: credentials.base });
   await chrome.storage.session.set({ storeSession: { credentials, connection: info } });
   return { base: credentials.base, connection: info };
 }
 
-async function activeCredentials(value: unknown): Promise<Credentials> {
-  const current = await session();
+async function activeCredentials(value: unknown, accountId?: unknown): Promise<Credentials> {
+  const { storeBaseUrl } = await chrome.storage.local.get('storeBaseUrl');
   const { storeSession } = await chrome.storage.session.get<{ storeSession?: SavedStoreSession }>('storeSession');
-  if (value !== current.base || !current.connection || storeSession?.credentials?.base !== current.base) {
+  if (!storeSession || value !== storeBaseUrl || value !== storeSession.credentials.base
+      || (accountId !== undefined && accountId !== storeSession.connection.accountId)) {
     throw new Error('Connect to the WooCommerce store selected for this import.');
   }
   return storeSession.credentials;
@@ -151,7 +159,7 @@ async function capture(data: Record<string, unknown>): Promise<Capture> {
     throw new Error('The supplier page returned no usable product data.');
   }
   const after = await chrome.tabs.get(data.tabId);
-  if (after.url !== page.href) {
+  if (after.url !== page.href || !after.active || (after.pendingUrl && after.pendingUrl !== page.href)) {
     throw new Error('The source page changed during capture. Capture the intended page again.');
   }
   if (result.product && httpsUrl(result.product.sourceUrl).origin !== page.origin) {
@@ -164,10 +172,17 @@ function safeInput(value: unknown, requireId = false): PreviewRequest | JobReque
   const data = record(value);
   if (!Array.isArray(data.items) || data.items.length < 1 || data.items.length > 20
       || !data.items.every(product => product && typeof product === 'object' && product.schemaVersion === 1)
-      || typeof data.margin !== 'string' || !/^(?:0|[1-9]\d?)(?:\.\d{1,2})?$/.test(data.margin)) {
-    throw new Error('Review your selected products and enter a margin from 0 to 99.99%.');
+      || ('markup' in data) === ('margin' in data)) {
+    throw new Error('Review the selected products and choose one pricing rule.');
   }
-  const input = { items: data.items, margin: data.margin };
+  let input: PreviewRequest;
+  if (typeof data.markup === 'string' && validMarkup(data.markup)) {
+    input = { items: data.items, markup: data.markup };
+  } else if (typeof data.margin === 'string' && validMargin(data.margin)) {
+    input = { items: data.items, margin: data.margin };
+  } else {
+    throw new Error('Enter a margin from 0 to 99.99% or markup from 0 to 999.99%.');
+  }
   if (!requireId) {
     return input;
   }
@@ -199,7 +214,7 @@ async function handle(message: unknown): Promise<unknown> {
     case 'capture':
       return capture(data);
     case 'preview': {
-      const credentials = await activeCredentials(data.base);
+      const credentials = await activeCredentials(data.base, data.accountId);
       const input = safeInput(data.input);
       const preview = record(await request(credentials, '/preview', input));
       if ((preview.pricingContext !== undefined && (typeof preview.pricingContext !== 'string'
@@ -214,17 +229,26 @@ async function handle(message: unknown): Promise<unknown> {
       return preview as unknown as Preview;
     }
     case 'submit': {
-      const credentials = await activeCredentials(data.base);
+      const credentials = await activeCredentials(data.base, data.accountId);
       const input = safeInput(data.input, true);
       return checkJob(await request(credentials, '/jobs', input), undefined, input.items.length);
+    }
+    case 'history': {
+      const credentials = await activeCredentials(data.base, data.accountId);
+      const history = record(await request(credentials, '/jobs'));
+      if (!Array.isArray(history.jobs) || history.jobs.length > 20) {
+        throw new Error('The store did not return usable import history.');
+      }
+      return history.jobs.map(job => checkJob(job));
     }
     case 'job':
     case 'cancel':
     case 'retry': {
-      const credentials = await activeCredentials(data.base);
+      const credentials = await activeCredentials(data.base, data.accountId);
       const id = requestId(data.id);
       if (envelope.operation === 'job') {
-        return checkJob(await request(credentials, `/jobs/${id}`), id);
+        const status = await request(credentials, `/jobs/${id}`);
+        return status === missingJob ? null : checkJob(status, id);
       }
       return checkJob(await request(credentials, `/jobs/${id}/${envelope.operation}`, {}), id);
     }
@@ -236,10 +260,14 @@ async function handle(message: unknown): Promise<unknown> {
 function checkJob(value: unknown, expectedId?: string, expectedCount?: number): Job {
   const job = record(value);
   const id = requestId(job.id);
-  if ((expectedId && expectedId !== id) || !jobStates.has(String(job.status))
+  if ((expectedId && expectedId !== id) || typeof job.status !== 'string' || !jobStates.has(job.status)
+      || (job.createdAt !== undefined && (typeof job.createdAt !== 'string' || !Number.isFinite(Date.parse(job.createdAt))))
       || !Array.isArray(job.items) || job.items.length < 1 || job.items.length > 20
       || (expectedCount !== undefined && job.items.length !== expectedCount)
-      || !job.items.every((item, index) => item?.index === index && jobItemStates.has(item.status))) {
+      || !job.items.every((item, index) => item?.index === index && jobItemStates.has(item.status)
+        && (item.title === undefined || typeof item.title === 'string')
+        && (item.retryable === undefined || typeof item.retryable === 'boolean')
+        && (item.editUrl === undefined || typeof item.editUrl === 'string'))) {
     throw new Error('The store did not return a usable import status.');
   }
   return job as unknown as Job;
@@ -270,6 +298,8 @@ async function jsonResponse(response: Response): Promise<unknown> {
     reader.releaseLock();
   }
 }
+
+const missingJob = Symbol('missingJob');
 
 async function request(credentials: Credentials, route: string, payload?: object): Promise<unknown> {
   if (!await granted(credentials.base)) {
@@ -310,6 +340,8 @@ async function request(credentials: Credentials, route: string, payload?: object
       throw new Error('The store user lacks permission for this action.');
     }
     if (response.status === 404) {
+      const error = record(await jsonResponse(response).catch(() => ({})) || {});
+      if (!payload && route.startsWith('/jobs/') && error.code === 'ls_grabber_not_found') return missingJob;
       throw new Error('The Product Grabber route could not be found. Check the store address and companion plugin.');
     }
     if (response.status === 429) {

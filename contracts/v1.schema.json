@@ -50,6 +50,8 @@
           "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 100 }
         },
         "sku": { "$ref": "#/$defs/sku" },
+        "merchantSku": { "$ref": "#/$defs/sku" },
+        "imageUrl": { "$ref": "#/$defs/sourceUrl" },
         "gtin": { "$ref": "#/$defs/gtin" },
         "cost": { "$ref": "#/$defs/cost" },
         "currency": { "$ref": "#/$defs/currency" },
@@ -66,7 +68,10 @@
         "sourceUrl": { "$ref": "#/$defs/sourceUrl" },
         "title": { "type": "string", "minLength": 1, "maxLength": 200 },
         "description": { "type": "string", "maxLength": 12000 },
+        "descriptionAuthorized": { "type": "boolean" },
         "sku": { "$ref": "#/$defs/sku" },
+        "merchantSku": { "$ref": "#/$defs/sku" },
+        "inStock": { "type": "boolean" },
         "gtin": { "$ref": "#/$defs/gtin" },
         "cost": { "$ref": "#/$defs/cost" },
         "currency": { "$ref": "#/$defs/currency" },
@@ -89,6 +94,11 @@
       "pattern": "^(?:0|[1-9][0-9]?)(?:\\.[0-9]{1,2})?$",
       "description": "Target gross margin expressed as a percentage from 0 to 99.99."
     },
+    "markup": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]{0,2})(?:\\.[0-9]{1,2})?$",
+      "description": "Percentage added to supplier cost, from 0 to 999.99."
+    },
     "items": {
       "type": "array",
       "minItems": 1,
@@ -97,20 +107,24 @@
     },
     "previewRequest": {
       "type": "object",
-      "required": ["items", "margin"],
-      "additionalProperties": false,
-      "properties": {
-        "items": { "$ref": "#/$defs/items" },
-        "margin": { "$ref": "#/$defs/margin" }
-      }
-    },
-    "jobRequest": {
-      "type": "object",
-      "required": ["items", "margin", "requestId"],
+      "required": ["items"],
+      "oneOf": [{ "required": ["margin"] }, { "required": ["markup"] }],
       "additionalProperties": false,
       "properties": {
         "items": { "$ref": "#/$defs/items" },
         "margin": { "$ref": "#/$defs/margin" },
+        "markup": { "$ref": "#/$defs/markup" }
+      }
+    },
+    "jobRequest": {
+      "type": "object",
+      "required": ["items", "requestId"],
+      "oneOf": [{ "required": ["margin"] }, { "required": ["markup"] }],
+      "additionalProperties": false,
+      "properties": {
+        "items": { "$ref": "#/$defs/items" },
+        "margin": { "$ref": "#/$defs/margin" },
+        "markup": { "$ref": "#/$defs/markup" },
         "requestId": { "type": "string", "format": "uuid" },
         "pricingContext": { "type": "string", "minLength": 1, "maxLength": 80 }
       }

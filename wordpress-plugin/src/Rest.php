@@ -52,6 +52,7 @@ final class Rest {
 
 	public static function available(): bool {
 		return defined( 'WC_VERSION' ) && version_compare( WC_VERSION, '9.2', '>=' )
+			&& function_exists( 'mb_strtolower' ) && function_exists( 'mb_strlen' )
 			&& function_exists( 'as_enqueue_async_action' )
 			&& did_action( 'action_scheduler_init' ) > 0;
 	}
@@ -69,7 +70,7 @@ final class Rest {
 			return self::error( 'authentication', __( 'Authenticate using a WordPress Application Password.', 'ls-woocommerce-product-grabber' ), 401 );
 		}
 		if ( ! self::available() ) {
-			return self::error( 'unavailable', __( 'WooCommerce 9.2 or newer and an initialized Action Scheduler are required.', 'ls-woocommerce-product-grabber' ), 503 );
+			return self::error( 'unavailable', __( 'WooCommerce 9.2 or newer, PHP mbstring and an initialized Action Scheduler are required.', 'ls-woocommerce-product-grabber' ), 503 );
 		}
 		if ( ! self::can_import() ) {
 			return self::error( 'forbidden', __( 'This account cannot create WooCommerce drafts.', 'ls-woocommerce-product-grabber' ), 403 );
@@ -81,8 +82,10 @@ final class Rest {
 		return array(
 			'schemaVersion' => 1,
 			'storeName' => get_bloginfo( 'name' ),
+			'accountId' => get_current_user_id(),
 			'currency' => get_woocommerce_currency(),
 			'maxBatch' => Payload::MAX_BATCH,
+			'features' => array( 'markup', 'merchantSku', 'variantImages', 'availability' ),
 		);
 	}
 
@@ -90,7 +93,7 @@ final class Rest {
 		$batch = self::batch( $request );
 		return is_wp_error( $batch ) ? $batch : array(
 			'items' => array_column( $batch['entries'], 'preview' ),
-			'pricingContext' => Catalog::pricing_context(),
+			'pricingContext' => Catalog::pricing_context( $batch['rule'] ),
 		);
 	}
 
@@ -100,7 +103,7 @@ final class Rest {
 			return $batch;
 		}
 		$items = array();
-		$stale_pricing = null !== $batch['pricingContext'] && Catalog::pricing_context() !== $batch['pricingContext'];
+		$stale_pricing = null !== $batch['pricingContext'] && Catalog::pricing_context( $batch['rule'] ) !== $batch['pricingContext'];
 		foreach ( $batch['entries'] as $entry ) {
 			$preview = $entry['preview'];
 			$item = array();
@@ -108,7 +111,7 @@ final class Rest {
 				case 'ready':
 					$item = $stale_pricing
 						? array( 'status' => 'failed', 'errors' => array( __( 'Store pricing settings changed after preview. Preview the product again before importing.', 'ls-woocommerce-product-grabber' ) ) )
-						: array( 'status' => 'queued', 'product' => $entry['product'], 'prices' => Catalog::price_snapshot( $preview ), 'operation' => wp_generate_uuid4(), 'attempts' => 0 );
+						: array( 'status' => 'queued', 'product' => $entry['product'], 'prices' => Catalog::price_snapshot( $preview, $batch['rule'] ), 'operation' => wp_generate_uuid4(), 'attempts' => 0 );
 					break;
 				case 'duplicate':
 					$item['status'] = 'duplicate';
@@ -120,9 +123,12 @@ final class Rest {
 					$item = array( 'status' => 'failed', 'errors' => $preview['errors'] );
 					break;
 			}
+			if ( isset( $entry['product'] ) ) {
+				$item['title'] = $entry['product']['title'];
+			}
 			$items[] = $item;
 		}
-		$job = Jobs::add( $batch['id'], $batch['hash'], $batch['margin'], $items );
+		$job = Jobs::add( $batch['id'], $batch['hash'], $batch['rate'], $items );
 		return is_wp_error( $job ) ? $job : new \WP_REST_Response( $job, 202 );
 	}
 
@@ -148,12 +154,19 @@ final class Rest {
 		}
 		$body = $request->get_json_params();
 		$items = $body['items'] ?? null;
-		$margin_text = $body['margin'] ?? null;
-		$margin = is_string( $margin_text ) ? Pricing::margin_basis_points( $margin_text ) : null;
+		if ( ! is_array( $body ) || array_key_exists( 'markup', $body ) === array_key_exists( 'margin', $body ) ) {
+			return self::error( 'pricing_rule', __( 'Choose one pricing rule, either gross margin or markup.', 'ls-woocommerce-product-grabber' ), 400 );
+		}
+		$rule = array_key_exists( 'markup', $body ) ? Pricing::MARKUP : Pricing::RULE;
+		$rate_text = $body['markup'] ?? $body['margin'] ?? null;
+		$rate = null;
+		if ( is_string( $rate_text ) ) {
+			$rate = Pricing::MARKUP === $rule ? Pricing::markup_basis_points( $rate_text ) : Pricing::margin_basis_points( $rate_text );
+		}
 		$id = $body['requestId'] ?? null;
 		$pricing_context = $submit ? ( $body['pricingContext'] ?? null ) : null;
-		if ( ! is_array( $items ) || ! array_is_list( $items ) || ! $items || count( $items ) > Payload::MAX_BATCH || null === $margin ) {
-			return self::error( 'invalid_batch', __( 'Provide one to twenty products and a margin from 0 to 99.99 percent.', 'ls-woocommerce-product-grabber' ), 400 );
+		if ( ! is_array( $items ) || ! array_is_list( $items ) || ! $items || count( $items ) > Payload::MAX_BATCH || null === $rate ) {
+			return self::error( 'invalid_batch', __( 'Provide one to twenty products with a margin of 0–99.99% or a markup of 0–999.99%.', 'ls-woocommerce-product-grabber' ), 400 );
 		}
 		if ( $submit && ( ! is_string( $id ) || ! preg_match( '/^' . self::JOB_ID . '$/D', $id ) ) ) {
 			return self::error( 'request_id', __( 'Provide a UUID for the import request identifier.', 'ls-woocommerce-product-grabber' ), 400 );
@@ -170,7 +183,7 @@ final class Rest {
 				$entries[] = array( 'preview' => array( 'index' => $index, 'status' => 'invalid', 'errors' => $product->get_error_messages() ) );
 				continue;
 			}
-			$preview = Catalog::inspect( $product, $margin );
+			$preview = Catalog::inspect( $product, $rate, $rule );
 			$preview['index'] = $index;
 			if ( 'ready' === $preview['status'] ) {
 				$identities = Catalog::identities( $product );
@@ -183,9 +196,13 @@ final class Rest {
 			}
 			$entries[] = array( 'preview' => $preview, 'product' => $product );
 		}
-		$hash_payload = null === $pricing_context ? array( $items, $margin ) : array( $items, $margin, $pricing_context );
+		// Preserve hashes for pending gross-margin requests created by the original extension.
+		$hash_payload = null === $pricing_context ? array( $items, $rate ) : array( $items, $rate, $pricing_context );
+		if ( Pricing::MARKUP === $rule ) {
+			$hash_payload['rule'] = $rule;
+		}
 		$hash = $submit ? hash( 'sha256', wp_json_encode( self::ordered( $hash_payload ) ) ) : '';
-		return array( 'id' => $submit ? strtolower( $id ) : null, 'hash' => $hash, 'margin' => $margin, 'entries' => $entries, 'pricingContext' => $pricing_context );
+		return array( 'id' => $submit ? strtolower( $id ) : null, 'hash' => $hash, 'rate' => $rate, 'rule' => $rule, 'entries' => $entries, 'pricingContext' => $pricing_context );
 	}
 
 	private static function ordered( mixed $value ): mixed {

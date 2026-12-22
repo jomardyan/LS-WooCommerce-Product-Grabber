@@ -10,6 +10,8 @@ const title = find<HTMLInputElement>('product-title');
 const description = find<HTMLTextAreaElement>('product-description');
 const descriptionConsent = find<HTMLInputElement>('description-consent');
 const sku = find<HTMLInputElement>('product-sku');
+const merchantSku = find<HTMLInputElement>('merchant-sku');
+const availability = find<HTMLSelectElement>('product-stock');
 const gtin = find<HTMLInputElement>('product-gtin');
 const cost = find<HTMLInputElement>('product-cost');
 const currency = find<HTMLInputElement>('product-currency');
@@ -54,6 +56,7 @@ function readPrice(price: HTMLInputElement, code: HTMLInputElement): { cost?: st
 
 export class DraftEditor {
   private draft: Draft | undefined;
+  private dirty = false;
   private imageChecks: HTMLInputElement[] = [];
   private imageLabels: HTMLLabelElement[] = [];
   private variants: Array<() => ProductVariant | undefined> = [];
@@ -62,7 +65,10 @@ export class DraftEditor {
     private readonly saved: (draft: Draft) => void,
     private readonly report: (message: string, error?: boolean) => void,
   ) {
-    find('close-editor').addEventListener('click', () => this.close());
+    form.addEventListener('input', () => { this.dirty = true; });
+    find('close-editor').addEventListener('click', () => {
+      if (this.canReplace()) this.close();
+    });
     find('show-images').addEventListener('click', () => this.showImages());
     description.addEventListener('input', () => this.updateDescriptionConsent());
     form.addEventListener('submit', event => {
@@ -71,7 +77,17 @@ export class DraftEditor {
     });
   }
 
+  private canReplace(): boolean {
+    return !this.dirty || window.confirm(t('Discard your unsaved edits?'));
+  }
+
   open(draft: Draft): void {
+    if (this.draft?.id === draft.id && this.draft.revision === draft.revision) {
+      find('editor-heading').focus();
+      return;
+    }
+    if (!this.canReplace()) return;
+    this.dirty = false;
     this.draft = draft;
     const product = draft.product;
     find('editing-source').textContent = sourceLabel(product.sourceUrl);
@@ -82,6 +98,9 @@ export class DraftEditor {
     description.value = product.description ?? '';
     descriptionConsent.checked = draft.descriptionAllowed;
     sku.value = product.sku ?? '';
+    merchantSku.value = product.merchantSku ?? '';
+    availability.value = product.inStock === undefined ? '' : product.inStock ? 'in' : 'out';
+    find('stock-field').hidden = !!product.variants?.length;
     gtin.value = product.gtin ?? '';
     cost.value = product.cost ?? '';
     currency.value = product.currency ?? '';
@@ -89,13 +108,16 @@ export class DraftEditor {
     this.renderProvenance(draft);
     this.renderImages(product);
     this.renderVariants(product.variants ?? []);
+    find('capture-card').hidden = true;
     editor.hidden = false;
     find('editor-heading').focus();
   }
 
   close(): void {
+    this.dirty = false;
     this.draft = undefined;
     editor.hidden = true;
+    find('capture-card').hidden = false;
     find('capture-heading').focus();
   }
 
@@ -125,7 +147,8 @@ export class DraftEditor {
     find('image-count').textContent = String(images.length);
     find('media-section').hidden = images.length === 0;
     find('show-images').hidden = images.length === 0;
-    for (const image of images) {
+    find('image-feedback').hidden = true;
+    for (const [index, image] of images.entries()) {
       const label = element('label', { className: 'check media-item' });
       const checkbox = element('input');
       checkbox.type = 'checkbox';
@@ -136,7 +159,23 @@ export class DraftEditor {
       }
       caption.append(element('span', { text: sourceLabel(image.url), className: 'small muted image-source' }));
       label.append(checkbox, caption);
-      imageList.append(label);
+      const row = element('div', { className: 'media-row' });
+      row.dataset.index = String(index);
+      row.append(label);
+      const up = element('button', { text: t('Move up'), className: 'plain' });
+      up.type = 'button';
+      up.setAttribute('aria-label', t('Move up $1', image.alt || sourceLabel(image.url)));
+      up.addEventListener('click', () => {
+        const previous = row.previousElementSibling;
+        if (previous) {
+          this.dirty = true;
+          imageList.insertBefore(row, previous);
+          if (row.previousElementSibling) up.focus();
+          else checkbox.focus();
+        }
+      });
+      row.append(up);
+      imageList.append(row);
       this.imageChecks.push(checkbox);
       this.imageLabels.push(label);
     }
@@ -148,10 +187,17 @@ export class DraftEditor {
       return;
     }
     const source = httpsUrl(product.sourceUrl).origin;
+    const feedback = find('image-feedback');
+    const reportUnavailable = () => {
+      if (product !== this.draft?.product) return;
+      feedback.textContent = t('Some thumbnails are unavailable. Review their image addresses before selecting them.');
+      feedback.hidden = false;
+    };
     for (const [index, image] of (product.images ?? []).entries()) {
       const label = this.imageLabels[index];
       const url = httpsUrl(image.url);
       if (!label || url.search || url.hash || url.origin !== source) {
+        reportUnavailable();
         continue;
       }
       const thumb = element('img');
@@ -159,7 +205,10 @@ export class DraftEditor {
       thumb.loading = 'lazy';
       thumb.crossOrigin = 'anonymous';
       thumb.referrerPolicy = 'no-referrer';
-      thumb.addEventListener('error', () => thumb.remove(), { once: true });
+      thumb.addEventListener('error', () => {
+        thumb.remove();
+        reportUnavailable();
+      }, { once: true });
       thumb.src = url.href;
       label.insertBefore(thumb, label.lastChild);
     }
@@ -171,23 +220,24 @@ export class DraftEditor {
     variantList.replaceChildren();
     find('variant-count').textContent = String(variants.length);
     find('variants-section').hidden = variants.length === 0;
-    for (const variant of variants) {
+    for (const [index, variant] of variants.entries()) {
       const section = element('section', { className: 'row-card stack' });
       const summary = Object.entries(variant.options).map(([name, value]) => `${name} · ${value}`).join(', ');
       section.append(element('h3', { text: summary }));
       const include = element('input');
       include.type = 'checkbox';
-      include.checked = true;
+      include.checked = !this.draft?.excludedVariants?.includes(index);
       const select = element('label', { className: 'check' });
       select.append(include, element('span', { text: t('Include this variation') }));
       section.append(select);
 
       const fields = element('div', { className: 'field-grid' });
       const variantSku = field(t('Supplier SKU'), variant.sku, 100);
+      const storeSku = field(t('WooCommerce SKU'), variant.merchantSku, 100);
       const variantGtin = field(t('EAN / GTIN'), variant.gtin, 14, 'numeric');
       const variantCost = field(t('Supplier cost'), variant.cost, 12, 'decimal');
       const variantCurrency = field(t('Currency code'), variant.currency, 3);
-      for (const input of [variantSku, variantGtin, variantCost, variantCurrency]) {
+      for (const input of [variantSku, storeSku, variantGtin, variantCost, variantCurrency]) {
         fields.append(input.parentElement!);
       }
       const availability = element('select');
@@ -200,6 +250,21 @@ export class DraftEditor {
       const stock = element('label');
       stock.append(element('span', { text: t('Availability') }), availability);
       section.append(fields, stock);
+      const photo = element('select');
+      const images = this.draft?.product.images ?? [];
+      if (images.length) {
+        photo.add(new Option(t('Use main image'), ''));
+        for (const image of images) {
+          photo.add(new Option(image.alt || sourceLabel(image.url), image.url));
+        }
+        photo.value = variant.imageUrl ?? '';
+        const wrapper = element('label');
+        wrapper.append(element('span', { text: t('Variation image') }), photo);
+        section.append(wrapper, element('p', {
+          text: t('Select the same image under Product images to authorize it.'),
+          className: 'small muted',
+        }));
+      }
       variantList.append(section);
       this.variants.push(() => {
         if (!include.checked) {
@@ -210,6 +275,8 @@ export class DraftEditor {
         return {
           options: variant.options,
           ...(code ? { sku: code } : {}),
+          ...(storeSku.value.trim() ? { merchantSku: storeSku.value.trim() } : {}),
+          ...(photo.value ? { imageUrl: photo.value } : {}),
           ...(identifier ? { gtin: identifier } : {}),
           ...readPrice(variantCost, variantCurrency),
           ...(availability.value ? { inStock: availability.value === 'in' } : {}),
@@ -220,7 +287,7 @@ export class DraftEditor {
 
   private async save(): Promise<void> {
     const draft = this.draft;
-    if (!draft) {
+    if (!draft || submit.disabled) {
       return;
     }
     submit.disabled = true;
@@ -231,7 +298,9 @@ export class DraftEditor {
         throw new Error(t('Enter a product name.'));
       }
       const identifier = readIdentifier(gtin);
-      const variants = this.variants.flatMap(read => read() ?? []);
+      const reviewed = this.variants.map(read => read());
+      const excludedVariants = reviewed.flatMap((variant, index) => variant ? [] : [index]);
+      const variants = reviewed.filter(variant => variant !== undefined);
       if (this.variants.length > 0 && !variants.length) {
         throw new Error(t('Include at least one variation for this variable product.'));
       }
@@ -245,25 +314,33 @@ export class DraftEditor {
         ...(draft.product.capturedAt ? { capturedAt: draft.product.capturedAt } : {}),
         ...(description.value.trim() ? { description: description.value.trim() } : {}),
         ...(sku.value.trim() ? { sku: sku.value.trim() } : {}),
+        ...(merchantSku.value.trim() ? { merchantSku: merchantSku.value.trim() } : {}),
+        ...(!variants.length && availability.value ? { inStock: availability.value === 'in' } : {}),
         ...(identifier ? { gtin: identifier } : {}),
         ...readPrice(cost, currency),
-        ...(draft.product.images ? {
-          images: draft.product.images.map((image, index) => ({
-            ...image,
-            authorized: this.imageChecks[index]?.checked === true,
-          })),
-        } : {}),
-        ...(variants.length ? { variants } : {}),
+        ...(variants.length ? { variants: reviewed.map((entry, index) => entry ?? draft.product.variants![index]!) } : {}),
       };
+      if (draft.product.images) {
+        const images = draft.product.images;
+        product.images = [...imageList.querySelectorAll<HTMLElement>('.media-row')].map(row => {
+          const index = Number(row.dataset.index);
+          return { ...images[index]!, authorized: this.imageChecks[index]?.checked === true };
+        });
+      }
+      const storeCodes = [product, ...variants].flatMap(item => item.merchantSku?.toLowerCase() ?? []);
+      if (new Set(storeCodes).size !== storeCodes.length) {
+        throw new Error(t('Give each product and variation a distinct WooCommerce SKU.'));
+      }
       const next: Draft = {
         ...draft,
         product,
+        excludedVariants,
         reviewed: true,
         descriptionAllowed: descriptionConsent.checked,
         revision: crypto.randomUUID(),
         savedAt: new Date().toISOString(),
       };
-      await saveDraft(next);
+      await saveDraft(next, draft.revision);
       this.close();
       this.saved(next);
     } catch (error) {
