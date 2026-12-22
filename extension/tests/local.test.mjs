@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { finalizeSubmission, saveDraft, savedEntries, saveJob, savePending } from '../dist/shared/local.js';
+
+const storage = {};
+globalThis.chrome = {
+  storage: {
+    local: {
+      async get(keys) {
+        const selected = typeof keys === 'string' ? [keys] : keys ?? Object.keys(storage);
+        return Object.fromEntries(selected.map(key => [key, storage[key]]));
+      },
+      async set(items) {
+        Object.assign(storage, structuredClone(items));
+      },
+      async remove(keys) {
+        for (const key of [keys].flat()) delete storage[key];
+      },
+    },
+  },
+};
+if (!navigator.locks) {
+  Object.defineProperty(navigator, 'locks', { value: { request: async (_name, callback) => callback() } });
+}
+
+function draft(id) {
+  return {
+    id,
+    revision: 'original',
+    savedAt: '2026-01-01T10:00:00Z',
+    reviewed: true,
+    product: { schemaVersion: 1, title: `Fixture ${id}`, sourceUrl: `https://supplier.example/${id}` },
+    descriptionAllowed: false,
+    warnings: [],
+  };
+}
+
+test('reconciles an accepted submission and preserves failed, cancelled, and revised captures', async () => {
+  const originals = ['created', 'failed', 'cancelled', 'revised'].map(draft);
+  for (const original of originals) {
+    await saveDraft(original);
+  }
+  const submission = {
+    base: 'https://store.example',
+    startedAt: '2026-01-01T11:00:00Z',
+    drafts: originals.map(({ id, revision }) => ({ id, revision })),
+    request: { items: originals.map(value => value.product), margin: '25', requestId: 'original-request' },
+  };
+  await savePending(submission);
+  assert.equal((await savedEntries()).pending.length, 1);
+
+  await finalizeSubmission(submission, {
+    id: 'accepted-job',
+    status: 'queued',
+    items: originals.map((_, index) => ({ index, status: 'queued' })),
+  });
+  const queued = await savedEntries();
+  assert.equal(queued.pending.length, 0);
+  assert.equal(queued.drafts.length, 4);
+  assert.equal(queued.jobs[0].base, submission.base);
+  await saveDraft({ ...originals[3], revision: 'modified-in-other-window' });
+
+  await saveJob({
+    ...queued.jobs[0],
+    job: {
+      id: 'accepted-job',
+      status: 'partially_completed',
+      items: [
+        { index: 0, status: 'created', productId: 11 },
+        { index: 1, status: 'failed' },
+        { index: 2, status: 'cancelled' },
+        { index: 3, status: 'created', productId: 14 },
+      ],
+    },
+  });
+  const completed = await savedEntries();
+  assert.deepEqual(completed.drafts.map(item => item.id).sort(), ['cancelled', 'failed', 'revised']);
+});

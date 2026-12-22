@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Store settings | LS Product Grabber</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="options/options.js"></script>
+</head>
+<body class="options">
+  <header class="masthead">
+    <div class="brand">
+      <img src="icons/icon-48.png" width="44" height="44" alt="">
+      <div>
+        <p data-i18n>LS WooCommerce Product Grabber</p>
+        <h1 data-i18n>Store settings</h1>
+      </div>
+    </div>
+  </header>
+  <main>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <section class="card">
+      <h2 data-i18n>Connect a WooCommerce store</h2>
+      <p class="muted" data-i18n>Install and activate the companion plugin, then create an Application Password in your WordPress user profile.</p>
+      <p id="connection-info" class="notice" role="status" data-i18n>Checking store connection…</p>
+      <form class="stack" id="connection-form">
+        <label><span data-i18n>WordPress site address</span><input id="store-base" type="url" required maxlength="2048" placeholder="https://shop.example.com"></label>
+        <label><span data-i18n>WordPress username</span><input id="store-user" required maxlength="200" autocomplete="off"></label>
+        <label><span data-i18n>Application Password</span><input id="store-password" type="password" maxlength="100" required autocomplete="off"></label>
+        <p class="small muted" data-i18n>Credentials are kept for this browser session. Reconnect after restarting Chrome.</p>
+        <div class="actions">
+          <button type="submit" class="primary" data-i18n>Test and connect</button>
+          <button type="button" id="disconnect" hidden data-i18n>Disconnect</button>
+        </div>
+      </form>
+    </section>
+    <section class="card">
+      <h2 data-i18n>Local data</h2>
+      <p class="small muted" data-i18n>Clear captures and import references saved by this browser. WooCommerce products and jobs are managed in your store.</p>
+      <button type="button" class="danger" id="clear-local" data-i18n>Clear local data</button>
+    </section>
+  </main>
+</body>
+</html>

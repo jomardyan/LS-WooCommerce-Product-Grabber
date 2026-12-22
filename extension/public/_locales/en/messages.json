@@ -1,0 +1,521 @@
+{
+  "extension_name": {
+    "message": "LS WooCommerce Product Grabber"
+  },
+  "extension_description": {
+    "message": "Review authorized supplier products and import them to your WooCommerce store as drafts."
+  },
+  "ui_1_2": {
+    "message": "$VALUE1$ · $VALUE2$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ui_1_2_from_cost_3": {
+    "message": "$VALUE1$ · $VALUE2$ from cost $VALUE3$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      }
+    }
+  },
+  "ui_1_of_2_finished": {
+    "message": "$VALUE1$ of $VALUE2$ finished",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ui_1_of_2_selected_for_preview": {
+    "message": "$VALUE1$ of $VALUE2$ selected for preview.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ui_1_product": {
+    "message": "1 product"
+  },
+  "ui_1_products": {
+    "message": "$VALUE1$ products",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ui_1_products_for_2": {
+    "message": "$VALUE1$ products for $VALUE2$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ui_1_ready_2_duplicates_3_need_changes_sources_4": {
+    "message": "$VALUE1$ ready · $VALUE2$ duplicates · $VALUE3$ need changes. Sources $VALUE4$.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      },
+      "value3": {
+        "content": "$3"
+      },
+      "value4": {
+        "content": "$4"
+      }
+    }
+  },
+  "ui_access_was_declined_allow_the_store_address_to_test_the_connection": {
+    "message": "Access was declined. Allow the store address to test the connection."
+  },
+  "ui_access_was_declined_allow_this_supplier_to_capture_the_product": {
+    "message": "Access was declined. Allow this supplier to capture the product."
+  },
+  "ui_an_unexpected_error_occurred": {
+    "message": "An unexpected error occurred."
+  },
+  "ui_application_password": {
+    "message": "Application Password"
+  },
+  "ui_availability": {
+    "message": "Availability"
+  },
+  "ui_cancel_pending_items": {
+    "message": "Cancel pending items"
+  },
+  "ui_cancel_this_job_s_pending_items_completed_products_remain_in_woocommerce": {
+    "message": "Cancel this job’s pending items? Completed products remain in WooCommerce."
+  },
+  "ui_cancelled": {
+    "message": "Cancelled"
+  },
+  "ui_capture": {
+    "message": "Capture"
+  },
+  "ui_capture_a_product": {
+    "message": "Capture a product"
+  },
+  "ui_capture_current_page": {
+    "message": "Capture current page"
+  },
+  "ui_captured_from_1": {
+    "message": "Captured from $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ui_capturing": {
+    "message": "Capturing…"
+  },
+  "ui_checking_prices_and_duplicates_with_your_store": {
+    "message": "Checking prices and duplicates with your store…"
+  },
+  "ui_checking_store_connection": {
+    "message": "Checking store connection…"
+  },
+  "ui_clear_captures_and_import_references_saved_by_this_browser_woocommerce_products_and_jobs_are_managed_in_your_store": {
+    "message": "Clear captures and import references saved by this browser. WooCommerce products and jobs are managed in your store."
+  },
+  "ui_clear_local_captures_pending_submissions_and_job_references_existing_store_jobs_will_continue": {
+    "message": "Clear local captures, pending submissions, and job references? Existing store jobs will continue."
+  },
+  "ui_clear_local_data": {
+    "message": "Clear local data"
+  },
+  "ui_clear_selection": {
+    "message": "Clear selection"
+  },
+  "ui_close": {
+    "message": "Close"
+  },
+  "ui_completed": {
+    "message": "Completed"
+  },
+  "ui_connect_a_woocommerce_store": {
+    "message": "Connect a WooCommerce store"
+  },
+  "ui_connect_a_woocommerce_store_first": {
+    "message": "Connect a WooCommerce store first."
+  },
+  "ui_connect_to_the_destination_store_to_refresh_its_imports": {
+    "message": "Connect to the destination store to refresh its imports."
+  },
+  "ui_connect_your_woocommerce_store_in_store_settings": {
+    "message": "Connect your WooCommerce store in Store settings."
+  },
+  "ui_connected_1": {
+    "message": "Connected · $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ui_connected_to_1_2": {
+    "message": "Connected to $VALUE1$ ($VALUE2$).",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ui_credentials_are_kept_for_this_browser_session_reconnect_after_restarting_chrome": {
+    "message": "Credentials are kept for this browser session. Reconnect after restarting Chrome."
+  },
+  "ui_currency_code": {
+    "message": "Currency code"
+  },
+  "ui_current_page": {
+    "message": "Current page"
+  },
+  "ui_description": {
+    "message": "Description"
+  },
+  "ui_disconnect": {
+    "message": "Disconnect"
+  },
+  "ui_draft_created": {
+    "message": "Draft created"
+  },
+  "ui_drafts_for_1_2": {
+    "message": "Drafts for $VALUE1$ · $VALUE2$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ui_duplicate": {
+    "message": "Duplicate"
+  },
+  "ui_ean_gtin": {
+    "message": "EAN / GTIN"
+  },
+  "ui_enter_a_margin_from_0_to_99_99": {
+    "message": "Enter a margin from 0 to 99.99%."
+  },
+  "ui_enter_a_nonnegative_decimal_cost_using_a_period_and_up_to_four_decimal_places": {
+    "message": "Enter a nonnegative decimal cost using a period and up to four decimal places."
+  },
+  "ui_enter_a_product_name": {
+    "message": "Enter a product name."
+  },
+  "ui_enter_a_three_letter_currency_code_for_each_cost": {
+    "message": "Enter a three-letter currency code for each cost."
+  },
+  "ui_failed": {
+    "message": "Failed"
+  },
+  "ui_i_m_authorized_to_capture_product_information_from_this_supplier": {
+    "message": "I’m authorized to capture product information from this supplier."
+  },
+  "ui_import_1_draft": {
+    "message": "Import 1 draft"
+  },
+  "ui_import_1_drafts": {
+    "message": "Import $VALUE1$ drafts",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ui_import_in_progress": {
+    "message": "Import in progress"
+  },
+  "ui_import_jobs": {
+    "message": "Import jobs"
+  },
+  "ui_import_preview": {
+    "message": "Import preview"
+  },
+  "ui_import_progress": {
+    "message": "Import progress"
+  },
+  "ui_import_queue": {
+    "message": "Import queue"
+  },
+  "ui_in_stock": {
+    "message": "In stock"
+  },
+  "ui_include_at_least_one_variation_for_this_variable_product": {
+    "message": "Include at least one variation for this variable product."
+  },
+  "ui_include_this_description_i_have_permission_to_reuse_it": {
+    "message": "Include this description. I have permission to reuse it."
+  },
+  "ui_include_this_variation": {
+    "message": "Include this variation"
+  },
+  "ui_install_and_activate_the_companion_plugin_then_create_an_application_password_in_your_wordpress_user_profile": {
+    "message": "Install and activate the companion plugin, then create an Application Password in your WordPress user profile."
+  },
+  "ui_jobs": {
+    "message": "Jobs"
+  },
+  "ui_local_captures_and_job_references_cleared": {
+    "message": "Local captures and job references cleared."
+  },
+  "ui_local_data": {
+    "message": "Local data"
+  },
+  "ui_ls_woocommerce": {
+    "message": "LS WooCommerce"
+  },
+  "ui_ls_woocommerce_product_grabber": {
+    "message": "LS WooCommerce Product Grabber"
+  },
+  "ui_needs_changes": {
+    "message": "Needs changes"
+  },
+  "ui_needs_review": {
+    "message": "Needs review"
+  },
+  "ui_no_captures_yet_capture_a_product_to_get_started": {
+    "message": "No captures yet. Capture a product to get started."
+  },
+  "ui_no_https_supplier_page": {
+    "message": "No HTTPS supplier page"
+  },
+  "ui_no_product_information_was_found_on_this_page": {
+    "message": "No product information was found on this page."
+  },
+  "ui_open_an_authorized_supplier_product_page_in_this_window": {
+    "message": "Open an authorized supplier product page in this window."
+  },
+  "ui_open_draft": {
+    "message": "Open draft"
+  },
+  "ui_out_of_stock": {
+    "message": "Out of stock"
+  },
+  "ui_partially_completed": {
+    "message": "Partially completed"
+  },
+  "ui_preview_selected_products": {
+    "message": "Preview selected products"
+  },
+  "ui_price_missing": {
+    "message": "Price missing"
+  },
+  "ui_pricing_destination": {
+    "message": "Pricing & destination"
+  },
+  "ui_product_1": {
+    "message": "Product $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ui_product_grabber": {
+    "message": "Product Grabber"
+  },
+  "ui_product_images": {
+    "message": "Product images"
+  },
+  "ui_product_name": {
+    "message": "Product name"
+  },
+  "ui_product_reviewed_and_saved_to_the_queue": {
+    "message": "Product reviewed and saved to the queue."
+  },
+  "ui_queue": {
+    "message": "Queue"
+  },
+  "ui_queued": {
+    "message": "Queued"
+  },
+  "ui_ready": {
+    "message": "Ready"
+  },
+  "ui_refresh": {
+    "message": "Refresh"
+  },
+  "ui_remove": {
+    "message": "Remove"
+  },
+  "ui_remove_this_capture_from_the_local_queue": {
+    "message": "Remove this capture from the local queue?"
+  },
+  "ui_retry_failed_items": {
+    "message": "Retry failed items"
+  },
+  "ui_retry_submission": {
+    "message": "Retry submission"
+  },
+  "ui_review": {
+    "message": "Review"
+  },
+  "ui_review_each_available_option_combination_and_its_supplier_identifiers_and_cost": {
+    "message": "Review each available option combination and its supplier identifiers and cost."
+  },
+  "ui_review_product": {
+    "message": "Review product"
+  },
+  "ui_reviewed": {
+    "message": "Reviewed"
+  },
+  "ui_running": {
+    "message": "Running"
+  },
+  "ui_save_to_queue": {
+    "message": "Save to queue"
+  },
+  "ui_select_between_1_and_1_reviewed_products": {
+    "message": "Select between 1 and $VALUE1$ reviewed products.",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ui_select_only_images_you_have_permission_to_reuse_the_first_selected_image_becomes_the_main_image": {
+    "message": "Select only images you have permission to reuse. The first selected image becomes the main image."
+  },
+  "ui_select_only_one_variation_for_each_option_combination": {
+    "message": "Select only one variation for each option combination."
+  },
+  "ui_select_reviewed": {
+    "message": "Select reviewed"
+  },
+  "ui_selling_price_1": {
+    "message": "Selling price $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ui_selling_price_supplier_cost_1_margin_use_tax_exclusive_costs_in_your_store_currency": {
+    "message": "Selling price = supplier cost ÷ (1 − margin). Use tax-exclusive costs in your store currency."
+  },
+  "ui_session_credentials_removed": {
+    "message": "Session credentials removed."
+  },
+  "ui_show_supplier_thumbnails": {
+    "message": "Show supplier thumbnails"
+  },
+  "ui_showing_imports_saved_by_this_browser": {
+    "message": "Showing imports saved by this browser."
+  },
+  "ui_store_connection_verified_you_can_return_to_the_side_panel": {
+    "message": "Store connection verified. You can return to the side panel."
+  },
+  "ui_store_disconnected": {
+    "message": "Store disconnected"
+  },
+  "ui_store_import_statuses_refreshed": {
+    "message": "Store import statuses refreshed."
+  },
+  "ui_store_product_1": {
+    "message": "Store product #$VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ui_store_settings": {
+    "message": "Store settings"
+  },
+  "ui_submission_could_not_be_confirmed_retry_it_from_jobs_1": {
+    "message": "Submission could not be confirmed. Retry it from Jobs. $VALUE1$",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      }
+    }
+  },
+  "ui_submission_not_confirmed": {
+    "message": "Submission not confirmed"
+  },
+  "ui_submitted_imports_and_their_woocommerce_draft_links_appear_here": {
+    "message": "Submitted imports and their WooCommerce draft links appear here."
+  },
+  "ui_supplier_cost": {
+    "message": "Supplier cost"
+  },
+  "ui_supplier_cost_1_target_gross_margin_2": {
+    "message": "Supplier cost $VALUE1$ · Target gross margin $VALUE2$%",
+    "placeholders": {
+      "value1": {
+        "content": "$1"
+      },
+      "value2": {
+        "content": "$2"
+      }
+    }
+  },
+  "ui_supplier_sku": {
+    "message": "Supplier SKU"
+  },
+  "ui_target_gross_margin": {
+    "message": "Target gross margin (%)"
+  },
+  "ui_test_and_connect": {
+    "message": "Test and connect"
+  },
+  "ui_the_local_queue_is_full_import_or_remove_a_capture_before_adding_another": {
+    "message": "The local queue is full. Import or remove a capture before adding another."
+  },
+  "ui_the_selection_changed_preview_the_current_batch_again": {
+    "message": "The selection changed. Preview the current batch again."
+  },
+  "ui_this_source_is_already_in_your_queue": {
+    "message": "This source is already in your queue."
+  },
+  "ui_unknown": {
+    "message": "Unknown"
+  },
+  "ui_use_a_valid_ean_or_gtin_check_digit_or_leave_the_field_blank": {
+    "message": "Use a valid EAN or GTIN check digit, or leave the field blank."
+  },
+  "ui_variations": {
+    "message": "Variations"
+  },
+  "ui_woocommerce_accepted_your_import_job": {
+    "message": "WooCommerce accepted your import job."
+  },
+  "ui_wordpress_site_address": {
+    "message": "WordPress site address"
+  },
+  "ui_wordpress_username": {
+    "message": "WordPress username"
+  }
+}

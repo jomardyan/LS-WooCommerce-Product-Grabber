@@ -1,0 +1,16 @@
+{
+  "name": "lolisoft/ls-woocommerce-product-grabber",
+  "description": "WooCommerce companion for the LS WooCommerce Product Grabber extension",
+  "type": "wordpress-plugin",
+  "require": {
+    "php": ">=8.2"
+  },
+  "suggest": {
+    "ext-curl": "Required for authorized image transfers that pin a public IPv4 address"
+  },
+  "autoload": {
+    "psr-4": {
+      "Lolisoft\\ProductGrabber\\": "src/"
+    }
+  }
+}

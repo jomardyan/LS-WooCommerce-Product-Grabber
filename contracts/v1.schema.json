@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LS WooCommerce Product Grabber v1",
+  "$ref": "#/$defs/product",
+  "$defs": {
+    "sourceUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://",
+      "maxLength": 2048
+    },
+    "sku": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "gtin": {
+      "type": "string",
+      "pattern": "^(?:[0-9]{8}|[0-9]{12,14})$",
+      "description": "GTIN-8, GTIN-12, GTIN-13, or GTIN-14 as a string. The store verifies the check digit."
+    },
+    "cost": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]{0,6})(?:\\.[0-9]{1,4})?$"
+    },
+    "currency": {
+      "type": "string",
+      "pattern": "^[A-Z]{3}$"
+    },
+    "image": {
+      "type": "object",
+      "required": ["url", "authorized"],
+      "additionalProperties": false,
+      "properties": {
+        "url": { "$ref": "#/$defs/sourceUrl" },
+        "alt": { "type": "string", "maxLength": 200 },
+        "authorized": { "type": "boolean" }
+      }
+    },
+    "variant": {
+      "type": "object",
+      "required": ["options"],
+      "additionalProperties": false,
+      "properties": {
+        "options": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 8,
+          "propertyNames": { "minLength": 1, "maxLength": 100 },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 100 }
+        },
+        "sku": { "$ref": "#/$defs/sku" },
+        "gtin": { "$ref": "#/$defs/gtin" },
+        "cost": { "$ref": "#/$defs/cost" },
+        "currency": { "$ref": "#/$defs/currency" },
+        "inStock": { "type": "boolean" }
+      },
+      "dependentRequired": { "cost": ["currency"] }
+    },
+    "product": {
+      "type": "object",
+      "required": ["schemaVersion", "sourceUrl", "title"],
+      "additionalProperties": false,
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "sourceUrl": { "$ref": "#/$defs/sourceUrl" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 12000 },
+        "sku": { "$ref": "#/$defs/sku" },
+        "gtin": { "$ref": "#/$defs/gtin" },
+        "cost": { "$ref": "#/$defs/cost" },
+        "currency": { "$ref": "#/$defs/currency" },
+        "images": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/image" }
+        },
+        "variants": {
+          "type": "array",
+          "maxItems": 50,
+          "items": { "$ref": "#/$defs/variant" }
+        },
+        "capturedAt": { "type": "string", "format": "date-time" }
+      },
+      "dependentRequired": { "cost": ["currency"] }
+    },
+    "margin": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]?)(?:\\.[0-9]{1,2})?$",
+      "description": "Target gross margin expressed as a percentage from 0 to 99.99."
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": { "$ref": "#/$defs/product" }
+    },
+    "previewRequest": {
+      "type": "object",
+      "required": ["items", "margin"],
+      "additionalProperties": false,
+      "properties": {
+        "items": { "$ref": "#/$defs/items" },
+        "margin": { "$ref": "#/$defs/margin" }
+      }
+    },
+    "jobRequest": {
+      "type": "object",
+      "required": ["items", "margin", "requestId"],
+      "additionalProperties": false,
+      "properties": {
+        "items": { "$ref": "#/$defs/items" },
+        "margin": { "$ref": "#/$defs/margin" },
+        "requestId": { "type": "string", "format": "uuid" },
+        "pricingContext": { "type": "string", "minLength": 1, "maxLength": 80 }
+      }
+    }
+  }
+}

@@ -1,0 +1,38 @@
+name: Build and verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d549
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+      - name: Install locked extension dependencies
+        run: npm ci --prefix extension
+      - name: Type-check extension
+        run: npm run typecheck --prefix extension
+      - name: Test and build extension
+        run: npm test --prefix extension
+      - name: Scan npm dependencies
+        run: npm audit --prefix extension --audit-level=high
+      - name: Check PHP syntax
+        run: find wordpress-plugin -name '*.php' -print0 | xargs -0 -n 1 php -l
+      - name: Test pricing and product identifiers
+        run: php tests/contracts.php
+      - name: Build and validate both packages
+        run: python3 scripts/package.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ls-product-grabber-packages
+          path: artifacts/

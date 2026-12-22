@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LS WooCommerce Product Grabber</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="sidepanel/panel.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand">
+      <img src="icons/icon-48.png" width="40" height="40" alt="">
+      <div>
+        <p data-i18n>LS WooCommerce</p>
+        <h1 data-i18n>Product Grabber</h1>
+      </div>
+    </div>
+    <div class="store-line">
+      <span class="store-status" id="store-status" role="status" data-i18n>Store disconnected</span>
+      <button class="against-dark" id="open-settings" type="button" data-i18n>Store settings</button>
+    </div>
+  </header>
+  <nav class="tabs" aria-label="Product Grabber">
+    <button type="button" data-view="capture" aria-controls="capture-view" aria-current="page"><span data-i18n>Capture</span></button>
+    <button type="button" data-view="queue" aria-controls="queue-view"><span data-i18n>Queue</span><span class="count" id="queue-count" hidden></span></button>
+    <button type="button" data-view="jobs" aria-controls="jobs-view"><span data-i18n>Jobs</span></button>
+  </nav>
+
+  <main>
+    <p id="notice" class="notice" role="status" hidden></p>
+    <section id="capture-view" aria-labelledby="capture-heading">
+      <section class="card capture-card">
+        <h2 id="capture-heading" tabindex="-1" data-i18n>Capture a product</h2>
+        <p class="muted" data-i18n>Open an authorized supplier product page in this window.</p>
+        <div class="source-band">
+          <span data-i18n>Current page</span>
+          <strong id="active-source" data-i18n>No HTTPS supplier page</strong>
+        </div>
+        <label class="check consent">
+          <input type="checkbox" id="capture-consent">
+          <span data-i18n>I’m authorized to capture product information from this supplier.</span>
+        </label>
+        <button id="capture-button" class="primary wide" type="button" disabled data-i18n>Capture current page</button>
+      </section>
+      <section id="editor" class="card" hidden aria-labelledby="editor-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="editor-heading" tabindex="-1" data-i18n>Review product</h2>
+            <p class="small muted break" id="editing-source"></p>
+          </div>
+          <button type="button" id="close-editor" class="plain" data-i18n>Close</button>
+        </div>
+        <ul class="warnings" id="capture-warnings" hidden></ul>
+        <form id="product-form" class="stack">
+          <label><span data-i18n>Product name</span><input id="product-title" required maxlength="200"></label>
+          <label><span data-i18n>Description</span><textarea id="product-description" maxlength="12000" rows="4"></textarea></label>
+          <label id="description-consent-row" class="check">
+            <input id="description-consent" type="checkbox">
+            <span data-i18n>Include this description. I have permission to reuse it.</span>
+          </label>
+          <div class="field-grid">
+            <label><span data-i18n>Supplier SKU</span><input id="product-sku" maxlength="100"></label>
+            <label><span data-i18n>EAN / GTIN</span><input id="product-gtin" inputmode="numeric" maxlength="14"></label>
+            <label><span data-i18n>Supplier cost</span><input id="product-cost" inputmode="decimal" maxlength="12" placeholder="0.00"></label>
+            <label><span data-i18n>Currency code</span><input id="product-currency" maxlength="3" placeholder="USD"></label>
+          </div>
+          <details id="media-section">
+            <summary><span data-i18n>Product images</span><span class="count" id="image-count"></span></summary>
+            <p class="muted small" data-i18n>Select only images you have permission to reuse. The first selected image becomes the main image.</p>
+            <button type="button" id="show-images" class="plain" data-i18n>Show supplier thumbnails</button>
+            <div class="media-list" id="image-list"></div>
+          </details>
+          <details id="variants-section">
+            <summary><span data-i18n>Variations</span><span class="count" id="variant-count"></span></summary>
+            <p class="muted small" data-i18n>Review each available option combination and its supplier identifiers and cost.</p>
+            <div id="variant-list" class="variant-list"></div>
+          </details>
+          <button type="submit" class="primary wide" data-i18n>Save to queue</button>
+        </form>
+      </section>
+    </section>
+
+    <section id="queue-view" aria-labelledby="queue-heading" hidden>
+      <section class="card">
+        <div class="section-head">
+          <h2 id="queue-heading" tabindex="-1" data-i18n>Import queue</h2>
+          <button type="button" class="plain" id="select-ready" hidden data-i18n>Select reviewed</button>
+        </div>
+        <p id="queue-summary" class="muted small"></p>
+        <div id="queue-list" class="card-list"></div>
+      </section>
+      <section class="card" id="pricing-section" hidden>
+        <h2 data-i18n>Pricing &amp; destination</h2>
+        <p id="destination" class="muted small"></p>
+        <form id="preview-form" class="stack">
+          <label class="margin-field"><span data-i18n>Target gross margin (%)</span>
+            <input id="margin" required inputmode="decimal" maxlength="5" value="25">
+          </label>
+          <p class="muted small" data-i18n>Selling price = supplier cost ÷ (1 − margin). Use tax-exclusive costs in your store currency.</p>
+          <button type="submit" class="primary wide" data-i18n>Preview selected products</button>
+        </form>
+      </section>
+      <section class="card" id="preview-section" hidden aria-live="polite">
+        <h2 data-i18n>Import preview</h2>
+        <p id="preview-summary" class="muted small"></p>
+        <div id="preview-list" class="card-list"></div>
+        <button type="button" class="primary wide" id="submit-job"></button>
+      </section>
+    </section>
+
+    <section id="jobs-view" aria-labelledby="jobs-heading" hidden>
+      <section class="card">
+        <div class="section-head">
+          <h2 id="jobs-heading" tabindex="-1" data-i18n>Import jobs</h2>
+          <button type="button" class="plain" id="refresh-jobs" data-i18n>Refresh</button>
+        </div>
+        <p id="jobs-summary" class="muted small"></p>
+        <div id="job-list" class="card-list"></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
